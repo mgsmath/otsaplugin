@@ -59,11 +59,18 @@ if git -C "$EXPORT_ROOT" rev-parse HEAD >/dev/null 2>&1; then
   COMMIT_DATE="$(git -C "$EXPORT_ROOT" log -1 --format=%cs HEAD)"
 fi
 
+# The shipped libraries use --policy include-nc with licence-tiered merging
+# (see build/pipeline.py: open versions win every segment they cover;
+# CC-BY-NC versions such as the William Davidson Talmud translation only fill
+# the gaps). Without the NC tier most Bavli amudim have no English at all,
+# because the only complete Bavli translation in the export is CC-BY-NC and
+# the open versions are fragments. A strictly open build is still available
+# by passing --policy open to pipeline.py directly.
 echo "==> [1/6] compact library (full Tanakh, Mishnah, and Talmud)"
 python3 build/pipeline.py \
   --export-root "$EXPORT_ROOT" \
   --out dist/pack --plugin-data plugin/data --reports reports \
-  --stages "$CORE_STAGES" --policy open \
+  --stages "$CORE_STAGES" --policy include-nc \
   --commit "$COMMIT" --commit-date "$COMMIT_DATE"
 
 echo "==> [2/6] extended library (Halakhah, Mishneh Torah, Musar, Siddur, commentaries, and all available Talmud)"
@@ -71,7 +78,7 @@ rm -rf dist/full-data
 python3 build/pipeline.py \
   --export-root "$EXPORT_ROOT" \
   --out dist/extended-pack --reports dist/extended-reports \
-  --plugin-data dist/full-data --no-fidelity --stages "$ALL_STAGES" --policy open \
+  --plugin-data dist/full-data --no-fidelity --stages "$ALL_STAGES" --policy include-nc \
   --commit "$COMMIT" --commit-date "$COMMIT_DATE"
 
 echo "==> [3/6] create range-readable extended .otzenpack"

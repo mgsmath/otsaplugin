@@ -88,6 +88,7 @@ const SCRIPTS = [
   'js/data-loader.js',
   'i18n/en.js',
   'js/views.js',
+  'js/word-analysis.js',
   'js/app.js',
 ];
 
@@ -728,6 +729,298 @@ async function main() {
     const html = fs.readFileSync(path.join(PLUGIN, 'index.html'), 'utf8');
     assert(!/credits|licen[cs]es|copyright/i.test(html), 'no visible credits or licence controls');
   });
+  await test('English-only view names lines that have no translation instead of skipping them silently', async () => {
+    const host = new StubNode('div');
+    viewEnv.NS.Views.english({
+      host,
+      book: manifest.books.Genesis,
+      unit: { a: [1], e: ['One.', '', 'Three.'], al: 0 },
+      from: 0,
+      to: 3,
+      focus: null,
+      segmentGroups: null,
+      hebrew: null,
+      options: { numbers: true, order: 'hebrew-first', density: 'comfortable' },
+      notesFor: () => [],
+    });
+    eq(host.querySelectorAll('.seg').length, 3, 'every line keeps its place');
+    const missing = host.querySelectorAll('.seg-missing');
+    eq(missing.length, 1, 'the untranslated line is labelled');
+    assert(missing[0].textContent.indexOf('No English') >= 0, missing[0].textContent);
+  });
+
+  // ---- Word analysis --------------------------------------------------------
+  group('Word analysis (right-click a word)');
+  await test('occurrences are found across editions by stripped-prefix tokens and the recurring rendering wins', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const chunk = {
+      units: [{
+        a: [1], al: 1, p: [[3, 0]],
+        e: ['The king went to the palace.', 'The queen entered the palace hall.', 'The king built a palace.'],
+        h: ['המלך הלך אל הארמון', 'המלכה נכנסה אל הארמון', 'המלך בנה ארמון'],
+      }],
+    };
+    const occ = WA.findOccurrences(chunk, 'ארמון');
+    eq(occ.length, 3, 'all three passages found, prefixed forms included');
+    const ranked = WA.rankCandidates(occ);
+    eq(ranked[0].text, 'palace');
+    eq(ranked[0].count, 3);
+    assert(ranked.every((c) => c.text !== 'the' && c.text !== 'king'), 'function/topic words do not outrank the rendering');
+  });
+  await test('a word occurring too rarely falls back to its passage', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const chunk = {
+      units: [{
+        a: [1], al: 1, p: [[3, 0]],
+        e: ['The king went to the palace.', 'The queen entered the palace hall.', 'The king built a palace.'],
+        h: ['המלך הלך אל הארמון', 'המלכה נכנסה אל הארמון', 'המלך בנה ארמון'],
+      }],
+    };
+    const result = WA.analyse({ he: 'ספר' }, chunk, { word: 'מלכה', display: 'מלכה', phrase: 'מלכה', multiWord: false }, {});
+    eq(result.mode, 'phrase');
+    eq(result.totalOccurrences, 1);
+    assert(result.phraseSegment, 'the containing passage is shown');
+    eq(result.phraseSegment.segIndex, 1);
+  });
+  await test('a word whose renderings never recur falls back to its passage instead of guessing', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const chunk = {
+      units: [{
+        a: [1], al: 1, p: [[3, 0]],
+        e: ['The horse ran through the meadow.', 'A catalogue of rivers and harbours.', 'The old sailor nodded quietly.'],
+        h: ['הסוס רץ בשדה', 'הסוס מופיע בקטלוג', 'דיברו על הסוס אתמול'],
+      }],
+    };
+    const result = WA.analyse({ he: 'ספר' }, chunk, { word: 'סוס', display: 'סוס', phrase: 'סוס', multiWord: false }, {});
+    eq(result.totalOccurrences, 3);
+    eq(result.mode, 'phrase', 'no candidate reached the gate, so no rendering is claimed');
+    assert(result.phraseSegment, 'fallback passage present');
+  });
+  await test('the candidate listing keeps multiple-hit renderings in commonality order and drops one-offs', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const occ = (he, en, idx) => ({ hebrew: he, english: en, tokenIndex: idx });
+    // Word at ratio 0.5 in Hebrew; 'king' sits at 2/7 in English (drift ~0.21).
+    const kingPassage = () =>
+      occ('היום הלך המלך אל הארמון', 'Today the king went to the palace daily', 2);
+    const occs = [kingPassage(), kingPassage(), kingPassage(), kingPassage(), kingPassage(), kingPassage()];
+    occs[0] = occ('היום הלך המלך אל הארמון', 'Today the king saw a zebra daily', 2); // one-off
+    occs[1] = occ('היום הלך המלך אל הארמון', 'Today the king rode a horse daily', 2); // twice only
+    occs[2] = occ('היום הלך המלך אל הארמון', 'Today the king rode a horse daily', 2);
+    const listing = WA.listCandidates(occs);
+    eq(listing[0].text, 'king', 'the rendering on every passage leads');
+    eq(listing[0].count, 6);
+    assert(listing.every((c) => c.count >= 3), 'no one-off or two-hit entries: ' + JSON.stringify(listing));
+    assert(listing.every((c) => c.text !== 'zebra' && c.text !== 'horse'), 'rare words are not listed');
+    // 'went' and 'palace' sit far from the word's position in these passages.
+    assert(listing.every((c) => c.text !== 'palace'), 'a far-position word is not claimed as the rendering');
+  });
+  await test('a bigram rendering replaces its constituent words in the listing', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const occ = (he, en, idx) => ({ hebrew: he, english: en, tokenIndex: idx });
+    const occs = [];
+    for (let i = 0; i < 5; i++) {
+      occs.push(occ('היום באה רוח הקודש לכאן', 'And it was that the holy spirit was there', 2));
+    }
+    const listing = WA.listCandidates(occs);
+    deepEq(listing.map((c) => c.text), ['holy spirit'], 'the phrase is listed once, not as three entries');
+  });
+  await test('a far-position background word cannot pass the answer gate', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const occ = (he, en, idx) => ({ hebrew: he, english: en, tokenIndex: idx });
+    const occs = [];
+    for (let i = 0; i < 6; i++) {
+      // Hebrew word first (ratio 0), English 'king' last (ratio 1): drift 1.
+      occs.push(occ('המלך הלך אל הארמון היום', 'It was then that he saw the king', 0));
+    }
+    deepEq(WA.rankCandidates(occs), [], 'recurring at the wrong position is not a rendering');
+    deepEq(WA.listCandidates(occs), [], 'nor a listed alternative');
+  });
+  await test('passagesFor keeps only passages using the chosen rendering', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const occ = (he, en, idx) => ({ hebrew: he, english: en, tokenIndex: idx });
+    const occs = [
+      occ('א אמר ב', 'X said so', 1),
+      occ('א אמר ב', 'X replied so', 1),
+      occ('א אמר ב', 'X said yes', 1),
+    ];
+    eq(WA.passagesFor(occs, 'said').length, 2);
+    eq(WA.passagesFor(occs, 'replied').length, 1);
+    eq(WA.passagesFor(occs, 'said so').length, 1);
+  });
+  await test('a multi-word selection is treated as a phrase, not a word', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const got = WA.wordFromPayload({ selectedText: 'ויאמר אלהים יהי אור' }, {});
+    eq(got.word, null);
+    eq(got.multiWord, true);
+    const one = WA.wordFromPayload({ selectedText: 'אלהים' }, {});
+    eq(one.word, 'אלהים');
+  });
+  await test('the word-analysis context-menu item isolates the rendering, and Follow reader does not clobber it', async () => {
+    const e = loadPlugin({
+      'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק ג', index: 2 }),
+      'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
+      'reader.getCurrentState': () => null,
+      'reader.openBook': () => true,
+      'library.getTree': () => null,
+      'storage.get': () => null,
+    }, { fixture: true });
+    await boot(e);
+    e.emit('reader.context_menu_item_clicked', {
+      itemId: 'english-word-analysis',
+      selectedText: 'אלהים',
+      currentRef: 'פרק א, פסוק ג',
+      currentBook: 'בראשית',
+      currentBookId: 'בראשית',
+      currentIndex: 2,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const host = e.fixture.document.getElementById('render-host');
+    const candidate = host.querySelectorAll('.word-candidate');
+    eq(candidate.length, 1, 'a candidate rendering is shown');
+    eq(candidate[0].textContent, 'god');
+    assert(host.textContent.indexOf('Word analysis') >= 0, 'word page header');
+    assert(host.querySelectorAll('.word-passage').length >= 3, 'analysed passages are shown as evidence');
+    assert(host.querySelectorAll('mark').length > 0, 'the word/rendering are marked in the passages');
+
+    e.NS.settings.follow = true;
+    e.emit('reader.current_ref_changed', {
+      currentRef: 'פרק ב',
+      currentBook: 'שמות',
+      currentBookId: 'שמות',
+      currentIndex: 0,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    assert(host.textContent.indexOf('Word analysis') >= 0, 'reader movement leaves the word page alone');
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god');
+  });
+  await test('the word submenu lists candidate renderings for the selected word, most common first', async () => {
+    const e = loadPlugin({
+      'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),
+      'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
+      'reader.updateContextMenuItem': () => true,
+      'reader.getCurrentState': () => null,
+      'reader.openBook': () => true,
+      'library.getTree': () => null,
+      'storage.get': () => null,
+    }, { fixture: true });
+    await boot(e);
+    e.emit('reader.selection_changed', {
+      text: 'אלהים',
+      renderedSelectedText: 'אלהים',
+      currentBook: 'בראשית',
+      currentBookId: 'בראשית',
+      bookId: 'בראשית',
+      currentRef: 'פרק א, פסוק א',
+      currentIndex: 0,
+      sectionIndex: 0,
+      id: 7,
+    });
+    await new Promise((r) => setTimeout(r, 450));
+    const updates = () => e.calls.filter((c) => c.method === 'reader.updateContextMenuItem');
+    assert(updates().length >= 1, 'the submenu was updated for the selection');
+    const last = updates()[updates().length - 1];
+    eq(last.payload.id, 'english-word-submenu');
+    assert(last.payload.patch.title.indexOf('אלהים') >= 0, 'submenu title names the word: ' + last.payload.patch.title);
+    const children = last.payload.patch.children;
+    assert(children.length >= 2, 'candidates plus the analyse entry');
+    eq(children[children.length - 1].id, 'english-word-analysis', 'analyse entry stays last');
+    eq(children[0].param.candidate, 'god', 'the dominant rendering leads the list');
+    eq(children[0].param.word, 'אלהים');
+    assert(
+      children.slice(0, -1).every((c) => c.param && typeof c.param.candidate === 'string' && c.param.candidate.length > 0),
+      'every candidate entry carries its rendering'
+    );
+
+    // Clicking a candidate opens the word page with that rendering preselected.
+    e.emit('reader.context_menu_item_clicked', {
+      itemId: children[0].id,
+      param: children[0].param,
+      selectedText: 'אלהים',
+      currentRef: 'פרק א, פסוק א',
+      currentBook: 'בראשית',
+      currentBookId: 'בראשית',
+      currentIndex: 0,
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    const host = e.fixture.document.getElementById('render-host');
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god', 'the clicked rendering is the answer');
+    assert(host.querySelectorAll('.word-candidate-btn').length >= 1, 'candidate buttons are offered on the page');
+
+    // A multi-word selection offers no word candidates.
+    e.emit('reader.selection_changed', {
+      text: 'בראשית ברא',
+      renderedSelectedText: 'בראשית ברא',
+      currentBook: 'בראשית',
+      currentBookId: 'בראשית',
+      currentRef: 'פרק א, פסוק א',
+      currentIndex: 0,
+      id: 7,
+    });
+    await new Promise((r) => setTimeout(r, 450));
+    const reset = updates()[updates().length - 1];
+    eq(reset.payload.patch.children.length, 1, 'phrase selections reset the submenu to the static entry');
+    eq(reset.payload.patch.children[0].id, 'english-word-analysis');
+  });
+  await test('a Talmud selection opens the Talmud, not the Mishnah tractate of the same name', async () => {
+    const tree = {
+      title: 'Library',
+      path: '/',
+      books: [],
+      categories: [
+        {
+          title: 'Mishnah',
+          path: '/mishnah',
+          books: [],
+          categories: [
+            {
+              title: 'Seder Zeraim',
+              path: '/mishnah/zeraim',
+              categories: [],
+              books: [{ title: 'ברכות', bookId: 'ברכות', bookUid: 'uid-mishnah-berakhot', id: 11 }],
+            },
+          ],
+        },
+        {
+          title: 'Talmud',
+          path: '/talmud',
+          books: [],
+          categories: [
+            {
+              title: 'Seder Zeraim',
+              path: '/talmud/zeraim',
+              categories: [],
+              books: [{ title: 'ברכות', bookId: 'ברכות', bookUid: 'uid-bavli-berakhot', id: 22 }],
+            },
+          ],
+        },
+      ],
+    };
+    const e = loadPlugin({
+      'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),
+      'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
+      'reader.getCurrentState': () => null,
+      'reader.openBook': () => true,
+      'library.getTree': () => tree,
+      'storage.get': () => null,
+    }, { fixture: true });
+    await boot(e);
+    e.emit('reader.context_menu_item_clicked', {
+      itemId: 'english-translation',
+      selectedText: 'וחכמים אומרים עד חצות',
+      currentBook: 'ברכות',
+      currentBookId: 'ברכות',
+      currentRef: 'דף ב:',
+      currentIndex: 0,
+      selection: { bookUid: 'uid-bavli-berakhot', id: 22, text: 'וחכמים אומרים עד חצות' },
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    const host = e.fixture.document.getElementById('render-host');
+    assert(
+      host.textContent.indexOf('until midnight') >= 0,
+      'the Bavli tractate is shown without asking: ' + host.textContent.slice(0, 160)
+    );
+    assert(host.textContent.indexOf('first watch') < 0, 'the Mishnah tractate is not shown');
+  });
   await test('plugin labels stay English even when Otzaria is Hebrew', () => {
     const e = loadPlugin({});
     e.NS.setLanguage('he', 'rtl');
@@ -739,7 +1032,7 @@ async function main() {
   await test('every UI string has an English translation', () => {
     const dict = viewEnv.sandbox.window.TRANSLATIONS.en;
     const missing = [];
-    const files = ['js/views.js', 'js/data-loader.js', 'js/app.js'];
+    const files = ['js/views.js', 'js/word-analysis.js', 'js/data-loader.js', 'js/app.js'];
     for (const rel of files) {
       const src = fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
       const re = /NS\.t\(\s*'([^']+)'/g;
@@ -806,16 +1099,32 @@ async function main() {
     assert(marked.length > 0, 'the selected passage is marked');
     assert(marked.every((node) => node.dataset.index === '3'), 'and it is the passage the reader had selected');
   });
-  await test('the context menu offers only Translate selected passage', () => {
+  await test('the context menu offers Translate selected passage and a word submenu', () => {
     const mf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'manifest.json'), 'utf8'));
     const items = mf.contributes.startup.contextMenuItems;
-    eq(items.length, 1, 'one context-menu item');
-    eq(items[0].id, 'english-translation');
+    eq(items.length, 2, 'two top-level context-menu items (the host allows at most two)');
+    eq(items[0].id, 'english-translation', 'the original translate item is kept, first');
+    eq(items[0].title, 'Translate selected passage');
     eq(items[0].param, 'selection');
-    assert(items.every((item) => !/[א-ת]/.test(item.title)), 'context menu labels are English');
+    eq(items[1].id, 'english-word-submenu');
+    eq(items[1].type, 'submenu');
+    eq(items[1].children.length, 1, 'the submenu is declared with the static analyse child');
+    eq(items[1].children[0].id, 'english-word-analysis');
+    eq(items[1].children[0].openPlugin, true, 'the static child opens the plugin when it is not running');
+    eq(items[1].children[0].param, 'selection');
+    const titles = [items[0].title, items[1].title, items[1].children[0].title];
+    assert(titles.every((t) => !/[א-ת]/.test(t)), 'context menu labels are English');
+    assert(
+      mf.permissions.indexOf('events.subscribe:reader.selection_changed') >= 0,
+      'selection changes are subscribed so the submenu can follow the selected word'
+    );
+    assert(
+      mf.permissions.indexOf('reader.context_menu') >= 0,
+      'dynamic submenu updates use the context-menu permission'
+    );
     const app = fs.readFileSync(path.join(PLUGIN, 'js', 'app.js'), 'utf8');
     assert(app.indexOf('english-translation-split') < 0, 'no handler for the removed side-by-side item');
-    assert(app.indexOf("'split'") < 0 && app.indexOf('payload.param') < 0, 'no param-driven split left');
+    assert(app.indexOf("'split'") < 0, 'no param-driven split left');
   });
   await test('Follow reader button enables updates from normalized reader events', async () => {
     const e = loadPlugin({
@@ -1425,6 +1734,18 @@ async function main() {
     deepEq(commentary.units[0].g, [[2, 1], [1, 2]]);
     eq(commentary.units[0].al, 1);
   });
+  await test('the shipped merge is licence-tiered, unions complementary versions, and ships Hebrew for unaligned units', () => {
+    const data = python('merge_tiers', {});
+    deepEq(data.units.map((u) => u.a[0]), [1, 2, 3, 4], 'every amud some version covers is present; the uncovered fifth is omitted');
+    eq(data.units[0].e[0], 'Open line one.', 'the open version wins over a higher-priority NC one');
+    eq(data.units[1].e[0], 'NC line two.', 'NC fills the amud no open version covers');
+    eq(data.units[2].e[0], 'NC line three.');
+    deepEq(data.units[3].e, ['Fragment line four.', 'Fragment extra line.'], 'the complementary open fragment is not erased by an empty row');
+    eq(data.units[3].al, 0, 'a segment without Hebrew at its address is not claimed aligned');
+    assert(data.units[3].h && data.units[3].h[0].indexOf('רביעית') >= 0, 'Hebrew is shipped even for an unaligned unit');
+    eq(data.units[3].h[1], '');
+    deepEq(data.openUnits, [['Open line one.'], ['Fragment line four.', 'Fragment extra line.']], 'the open policy still excludes NC entirely');
+  });
   await test('Mishnah Berurah and Rambam infer usable siman and halakhah schemas', () => {
     const data = python('nested_book_build', {});
     eq(data.berurah.schema, 'siman');
@@ -1579,12 +1900,12 @@ async function main() {
       eq(f.id, 'org.sefaria.otzaria-english', 'full keeps its id');
       eq(f.name, 'English');
       eq(f.lite, false, 'full has no lite marker');
-      eq(f.items, 1, 'full: one context-menu item');
+      eq(f.items, 2, 'full: translate + word-analysis context-menu items');
       eq(l.id, 'org.sefaria.otzaria-english-lite', 'lite has its own id, so both install side by side');
       eq(l.name, 'English Lite');
       eq(l.tab, 'English Lite', 'lite tab is named Lite');
       eq(l.lite, true, 'lite body is marked for the compact-only UI');
-      eq(l.items, 1, 'lite: one context-menu item');
+      eq(l.items, 2, 'lite: translate + word-analysis context-menu items');
       deepEq(l.files, f.files, 'same code and data, only the manifest and body marker differ');
       deepEq(l.perms, f.perms, 'same permissions');
       const src = fs.readFileSync(path.join(PLUGIN, 'index.html'), 'utf8');

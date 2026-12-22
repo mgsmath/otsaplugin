@@ -54,7 +54,13 @@
 
   function englishBody(parent, seg, index, ctx) {
     var p = el('span', 'seg-en-body');
-    NS.renderSafe(p, seg);
+    if (!NS.safeText(seg || '').trim()) {
+      // A line with no English in the pack: say so in place instead of leaving
+      // a silent hole that looks like the page failed to load.
+      p.appendChild(el('span', 'seg-missing', NS.t('אין תרגום אנגלי זמין לשורה זו')));
+    } else {
+      NS.renderSafe(p, seg);
+    }
     parent.appendChild(p);
     var notes = ctx.notesFor(index);
     if (notes && notes.length) {
@@ -91,8 +97,8 @@
     if (!ctx.options.numbers) list.classList.add('no-numbers');
     for (var i = ctx.from; i < ctx.to; i++) {
       var seg = ctx.unit.e[i];
-      if (!seg) continue;
       var li = el('li', 'seg');
+      if (!seg) li.classList.add('seg-empty');
       li.dataset.index = String(i);
       if (ctx.options.numbers) li.appendChild(numberChip(address(ctx, i)));
       englishBody(li, seg, i, ctx);

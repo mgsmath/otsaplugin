@@ -17,10 +17,16 @@ Usage:
         --stages tanakh,mishnah --talmud Berakhot,Shabbat \
         --policy open
 
-``--policy open`` (the default, and what the shipped pack uses) keeps only
-versions whose licence is Public Domain / CC0 / CC-BY / CC-BY-SA **and** whose
-real language is English. ``--policy include-nc`` additionally keeps CC-BY-NC
-for personal builds; ``unknown`` is never kept by either. See docs/LICENSING.md.
+``--policy open`` keeps only versions whose licence is Public Domain / CC0 /
+CC-BY / CC-BY-SA **and** whose real language is English. ``--policy
+include-nc`` (what the shipped pack uses) additionally keeps CC-BY-NC, but
+only in a lower merge tier: an open licence always wins a segment it covers,
+and a CC-BY-NC version supplies only the segments no open version has. That
+tiering is what makes the Babylonian Talmud complete — the William Davidson
+translation is the only complete English Bavli in the export and it is
+CC-BY-NC, while the open versions on Sefaria are fragments covering a few
+amudim each. ``unknown`` is never kept by either policy. See
+docs/LICENSING.md.
 """
 
 from __future__ import annotations
@@ -138,6 +144,9 @@ def version_sort_key(v: dict) -> tuple:
     Sefaria stores ``priority`` on versions that were ranked; versions without it
     behave as priority 0. Ties are broken by how much text a version actually
     carries, then by title, so the result is deterministic across runs.
+
+    This models Sefaria's own ``merged.json`` (used only by the fidelity
+    check). The shipped pack merges in :func:`version_merge_key` order instead.
     """
     prio = v.get("priority")
     try:
@@ -146,6 +155,38 @@ def version_sort_key(v: dict) -> tuple:
         prio = 0.0
     segs = sum(len(c) for c in flatten_text(v.get("text")))
     return (-prio, -segs, str(v.get("versionTitle") or v.get("_file") or ""))
+
+
+def licence_tier(v: dict) -> int:
+    """Merge tier for a version: open licences first, CC-BY-NC as gap-fill."""
+    lic = str(v.get("license") or "unknown").strip().lower()
+    if lic in OPEN_LICENSES:
+        return 0
+    if lic in NC_LICENSES:
+        return 1
+    return 2
+
+
+def version_merge_key(v: dict) -> tuple:
+    """Order versions for the shipped merge.
+
+    Licence tier first — an open-licence segment must never be displaced by a
+    CC-BY-NC one — then Sefaria's priority/completeness order within a tier.
+    With ``--policy open`` there is no second tier, so this reduces to
+    :func:`version_sort_key`.
+    """
+    prio = v.get("priority")
+    try:
+        prio = float(prio)
+    except (TypeError, ValueError):
+        prio = 0.0
+    segs = sum(len(c) for c in flatten_text(v.get("text")))
+    return (
+        licence_tier(v),
+        -prio,
+        -segs,
+        str(v.get("versionTitle") or v.get("_file") or ""),
+    )
 
 
 def version_is_usable(v: dict, keep: set) -> Tuple[bool, str]:
@@ -178,25 +219,65 @@ def merge_versions(versions: List[dict], shape: List[List[str]]) -> Tuple[List[L
     return merged, used
 
 
-def merge_versions_by_path(version_rows, shape_rows):
+def _is_path_prefix(prefix, path) -> bool:
+    return len(prefix) <= len(path) and tuple(path[: len(prefix)]) == tuple(prefix)
+
+
+def merge_versions_by_path(version_rows):
     """Merge versions by their nested Sefaria address, not flattened position.
 
     This keeps a commentator's text on the same verse/mishnah/halakhah when one
     version omits a comment that another version contains.
+
+    The shape is the UNION of every version's addresses, in document order.
+    The previous shape — the single longest version — silently discarded any
+    segment that existed only in another version: a version whose row for an
+    amud is an empty list (untranslated there) erased the whole amud, and a
+    complementary version's segments at addresses the shape version lacked
+    were dropped even when the shape unit itself survived. Partial versions
+    are the norm for the Talmud commentaries and for Sefaria's community
+    translations, so that loss was most of some pages.
+
+    Versions are consumed in precedence order and the first non-empty text
+    wins an address. An address already covered by an ancestor or descendant
+    address from an earlier version is skipped, so a version that splits a
+    segment finer (or coarser) than a higher-precedence version cannot
+    duplicate the same words.
     """
-    merged = [[(path, "", -1) for path, _text in row] for row in shape_rows]
-    indexes = [{path: i for i, (path, _text) in enumerate(row)} for row in shape_rows]
+    unit_count = max((len(rows) for rows in version_rows), default=0)
+    merged = []
+    for ci in range(unit_count):
+        paths = set()
+        for rows in version_rows:
+            if ci < len(rows):
+                for path, _text in rows[ci]:
+                    paths.add(tuple(path))
+        merged.append([(path, "", -1) for path in sorted(paths)])
+    indexes = [{path: i for i, (path, _text, _vi) in enumerate(row)} for row in merged]
+    filled: List[List[tuple]] = [[] for _ in range(unit_count)]
     counts: Dict[int, int] = {}
     for version_index, rows in enumerate(version_rows):
-        for unit_index, row in enumerate(rows[:len(merged)]):
+        for unit_index, row in enumerate(rows[:unit_count]):
+            merged_row = merged[unit_index]
+            index = indexes[unit_index]
+            covered = filled[unit_index]
             for path, text in row:
-                target = indexes[unit_index].get(path)
-                if target is None or not isinstance(text, str) or not text.strip():
+                if not isinstance(text, str) or not text.strip():
                     continue
-                old_path, old_text, _old_version = merged[unit_index][target]
-                if not old_text:
-                    merged[unit_index][target] = (old_path, text, version_index)
-                    counts[version_index] = counts.get(version_index, 0) + 1
+                path = tuple(path)
+                target = index.get(path)
+                if target is None:
+                    continue
+                if merged_row[target][1]:
+                    continue
+                if any(
+                    _is_path_prefix(done, path) or _is_path_prefix(path, done)
+                    for done in covered
+                ):
+                    continue
+                merged_row[target] = (path, text, version_index)
+                covered.append(path)
+                counts[version_index] = counts.get(version_index, 0) + 1
     used = [index for index, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
     return merged, used
 
@@ -259,13 +340,15 @@ def build_book(rel: str, abs_dir: str, stage: str, keep: set, want_fidelity: boo
     if not usable:
         return None
 
-    usable.sort(key=version_sort_key)
+    # Licence-tiered merge order: open versions first (Sefaria priority within
+    # the tier), CC-BY-NC versions only filling what no open version covers.
+    usable.sort(key=version_merge_key)
 
-    # Use the most complete version as a shape template, retaining nested verse /
-    # mishnah / halakhah / comment addresses so partial versions merge safely.
+    # Merge by nested verse / mishnah / halakhah / comment address over the
+    # union of every version's addresses, so a partial version cannot erase
+    # segments that only another version translated.
     version_rows = [flatten_text_with_paths(v.get("text")) for v in usable]
-    shape_rows = max(version_rows, key=lambda rows: (len(rows), sum(len(row) for row in rows)))
-    merged, used = merge_versions_by_path(version_rows, shape_rows)
+    merged, used = merge_versions_by_path(version_rows)
 
     # Hebrew pack text is used for selection matching and as a quiet fallback
     # whenever the reader's own Hebrew cannot be aligned to the English entries.
@@ -316,7 +399,10 @@ def build_book(rel: str, abs_dir: str, stage: str, keep: set, want_fidelity: boo
         except Exception as exc:  # pragma: no cover
             sys.stderr.write(f"  ! {rel}: fidelity check failed: {exc}\n")
 
-    sample = usable[0]
+    # The first version in merge order that declares its section names: a
+    # sparse husk version can outrank the complete one on licence tier alone,
+    # and the schema must come from a version that actually declares it.
+    sample = next((v for v in usable if v.get("sectionNames")), usable[0])
     section_names = sample.get("sectionNames") or []
     schema = schema_for_version(sample, rel)
     if not section_names and schema == "siman":
@@ -346,22 +432,27 @@ def build_book(rel: str, abs_dir: str, stage: str, keep: set, want_fidelity: boo
             safe, seg_notes = sanitize_english(raw)
             eng.append(safe)
             notes.append(seg_notes)
-            notes_total += len(seg_notes)
             prov.append(vi if vi >= 0 else -1)
             heb.append(he_by_path.get(path, ""))
             groups.append(path[0] if path else len(groups) + 1)
+        # A unit no included version translates at all would render as a blank
+        # page. Omit it instead: the runtime then reports the translation as
+        # unavailable for that chapter/amud rather than showing nothing.
+        if not any(plain_text(e) for e in eng) and not any(notes):
+            continue
+        for _path, _raw, vi in chapter:
             if vi >= 0:
                 per_source_segments[vi] = per_source_segments.get(vi, 0) + 1
             else:
                 missing_segments += 1
+        notes_total += sum(len(seg_notes) for seg_notes in notes)
         total_segments += len(eng)
-        # Only claim exact 1:1 alignment when the same nested addresses exist and
-        # neither the English nor Hebrew entry is blank.
-        unit_aligned = (
-            len(he_row) == len(chapter)
-            and all(h for h in heb)
-            and all(e for e in eng)
-        )
+        # Pairing is by nested address, which is exact by construction: claim
+        # 1:1 alignment when every English segment has non-empty Hebrew at the
+        # same address and every English segment is non-empty. (Hebrew-only
+        # addresses, e.g. a closing הדרן marker line, simply have no English
+        # cell and do not disturb the pairing of the rest.)
+        unit_aligned = all(plain_text(e) for e in eng) and all(h.strip() for h in heb)
         if unit_aligned:
             aligned_units += 1
         else:
@@ -376,7 +467,11 @@ def build_book(rel: str, abs_dir: str, stage: str, keep: set, want_fidelity: boo
             unit["g"] = rle_encode(groups)
         if any(notes):
             unit["n"] = notes
-        if unit_aligned:
+        # Ship the Hebrew at each segment's own address whenever the export has
+        # it, aligned or not. The runtime uses it to locate a selected passage
+        # and the word-analysis feature searches it; restricting it to aligned
+        # units left most partially-translated amudim with no Hebrew to search.
+        if any(h.strip() for h in heb):
             unit["h"] = heb
         units.append(unit)
 

@@ -228,6 +228,64 @@ def case_nested_book_build(args):
         }
 
 
+def case_merge_tiers(args):
+    """Licence-tiered union merge, mirroring the Babylonian Talmud situation.
+
+    An open-licence fragment covers amud 1 only (its amud-2 row is empty);
+    a second open fragment supplies amud 2 alone; a CC-BY-NC version covers
+    everything and must fill only what neither open version has. The merged
+    book must contain every amud, keep the open text where it exists, carry
+    per-segment Hebrew even on units that are not fully aligned, and omit a
+    fourth amud that no version translates.
+    """
+    import tempfile
+
+    def write_json(path, payload):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False)
+
+    with tempfile.TemporaryDirectory() as root:
+        rel = "json/Talmud/Bavli/Seder Moed/Shabbat"
+        work = os.path.join(root, rel)
+        base = {
+            "title": "Shabbat",
+            "heTitle": "שבת",
+            "categories": ["Talmud", "Bavli", "Seder Moed"],
+            "sectionNames": ["Daf", "Line"],
+            "actualLanguage": "en",
+            "versionSource": "https://example.org/test",
+        }
+        open_partial = dict(base, versionTitle="Open partial", license="CC0", priority=5,
+                            text=[["Open line one."], []])
+        open_fragment = dict(base, versionTitle="Open fragment", license="CC-BY", priority=1,
+                             text=[[], [], [], ["Fragment line four.", "Fragment extra line."]])
+        nc_complete = dict(base, versionTitle="NC complete", license="CC-BY-NC", priority=9,
+                           text=[["NC line one."], ["NC line two."], ["NC line three."], []])
+        write_json(os.path.join(work, "English", "OpenPartial.json"), open_partial)
+        write_json(os.path.join(work, "English", "OpenFragment.json"), open_fragment)
+        write_json(os.path.join(work, "English", "NCComplete.json"), nc_complete)
+        write_json(
+            os.path.join(work, "Hebrew", "merged.json"),
+            {"text": [["שורה ראשונה"], ["שורה שנייה"], ["שורה שלישית"], ["שורה רביעית"], ["שורה חמישית"]]},
+        )
+        built = pipeline.build_book(
+            rel, work, "talmud", pipeline.allowed_licences("include-nc"), False
+        )
+        # The strictly-open build must still exclude the NC version entirely.
+        built_open = pipeline.build_book(
+            rel, work, "talmud", pipeline.allowed_licences("open"), False
+        )
+        return {
+            "units": [
+                {"a": u["a"], "e": u["e"], "al": u["al"], "h": u.get("h")}
+                for u in built["units"]
+            ],
+            "sources": [s["title"] for s in built["sources"]],
+            "openUnits": [u["e"] for u in built_open["units"]],
+        }
+
+
 def case_pipeline_smoke(args):
     import tempfile
 
@@ -407,6 +465,7 @@ CASES = {
     "discover_nested": case_discover_nested,
     "flatten_paths": case_flatten_paths,
     "nested_book_build": case_nested_book_build,
+    "merge_tiers": case_merge_tiers,
     "pipeline_smoke": case_pipeline_smoke,
     "otzenpack": case_otzenpack,
     "merge_fidelity": case_merge_fidelity,

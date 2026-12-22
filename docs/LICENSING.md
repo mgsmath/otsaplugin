@@ -7,10 +7,16 @@ not be an appropriate way to simplify the interface.
 
 ## Included versions
 
-`--policy open` keeps English versions marked Public Domain, CC0, CC-BY or
-CC-BY-SA. `--policy include-nc` is available for personal builds and additionally
-keeps CC-BY-NC. Versions with unknown licences, missing licence data, or a
-non-English `actualLanguage` are excluded by the shipped `open` build.
+Shipped builds use `--policy include-nc` with licence tiering. Versions are
+merged segment by segment, preferring Public Domain, CC0, CC-BY or CC-BY-SA
+text wherever an open version supplies the segment, and using CC-BY-NC
+versions only to fill segments no open version covers. That tiering matters
+most for Bavli Talmud, where the only complete English translation in the
+export is CC-BY-NC while the open versions are fragments — under a strictly
+open policy most amudim shipped almost empty. `--policy open` remains
+available and excludes CC-BY-NC entirely. Versions with unknown licences,
+missing licence data, or a non-English `actualLanguage` are excluded under
+both policies.
 
 The source files in Sefaria's `English/` directories can mix languages and
 licences; the pipeline reads each version's metadata rather than trusting

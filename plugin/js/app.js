@@ -19,8 +19,16 @@
   var Ref = NS.Ref;
   var App = (NS.App = {});
 
-  // Context-menu item id declared in manifest.json.
+  // Context-menu item ids declared in manifest.json. The word submenu is
+  // declared there with a single static child (MENU_WORD_ID); while this
+  // plugin is running, its children are replaced with the selected word's
+  // candidate renderings (ids MENU_WORD_CAND_PREFIX + index), most common
+  // first, computed from the current selection.
   var MENU_TRANSLATE_ID = 'english-translation';
+  var MENU_WORD_ID = 'english-word-analysis';
+  var MENU_WORD_SUBMENU_ID = 'english-word-submenu';
+  var MENU_WORD_CAND_PREFIX = 'english-word-cand-';
+  var MENU_ICON = 'fluent:translate_24_regular';
 
   // The view-bar buttons, one per view, kept so the active one can be marked.
   var viewButtons = [];
@@ -75,14 +83,30 @@
         });
     });
 
-    // The context-menu action opens the selected passage on a new page: the
-    // whole section it belongs to, scrolled to and outlined, never a window of
-    // nearby passages.
+    // The context-menu actions: "Translate selected passage" opens the whole
+    // section the selection belongs to on a new page, scrolled to and
+    // outlined. "Analyse word in English" instead searches the current text
+    // for the clicked word and isolates its English rendering (see
+    // js/word-analysis.js); it falls back to that same passage when the word
+    // cannot be isolated.
     window.Otzaria.on('reader.context_menu_item_clicked', function (payload) {
       payload = payload || {};
-      if (payload.itemId && payload.itemId !== MENU_TRANSLATE_ID) return;
+      var itemId = payload.itemId || '';
+      var isWordCandidate = itemId.indexOf(MENU_WORD_CAND_PREFIX) === 0;
+      if (
+        itemId &&
+        itemId !== MENU_TRANSLATE_ID &&
+        itemId !== MENU_WORD_ID &&
+        !isWordCandidate
+      ) {
+        return;
+      }
       var req = readerLocation(payload);
       req.selection = payload.selectedText || payload.selection || '';
+      if (itemId === MENU_WORD_ID || isWordCandidate) {
+        openWordAnalysis(req, payload);
+        return;
+      }
       req.entry = 'selection';
       openPage('selection', req, !!NS.settings.splitNewPages);
     });
@@ -90,12 +114,24 @@
     // Follow the reader: the active page is kept in step with the current
     // reference. The location normalizer accepts both current and older SDK
     // payload spellings, so missing optional fields do not break updates.
+    // A word-analysis page is not following anything: it answers a question
+    // about the whole text, so reader movement leaves it alone.
     window.Otzaria.on('reader.current_ref_changed', function (payload) {
       if (!NS.settings.follow) return;
+      var active = activePage();
+      if (active && active.kind === 'word') return;
       var req = readerLocation(payload || {});
       if (!req.bookTitle && !req.bookId && !req.ref) return;
       req.entry = 'reader';
       showInPage(ensureActivePage('reader'), req);
+    });
+
+    // Keep the word submenu's entries in step with the selection: each
+    // single-word selection gets its candidate renderings, most common
+    // first. Debounced inside refreshWordMenu; the host throttles the
+    // event itself while a selection is dragged.
+    window.Otzaria.on('reader.selection_changed', function (payload) {
+      onSelectionChangedForMenu(payload || {});
     });
   };
 
@@ -136,10 +172,18 @@
     // The context-menu payload carries the book's uid inside its selection.
     var selection = data.selection && typeof data.selection === 'object' ? data.selection : {};
     var bookUid = data.bookUid || selection.bookUid || '';
+    // The library database id, when the payload carries one (selection
+    // events and getCurrentRef do): a second exact-match key for the tree.
+    var dbId = data.id !== undefined && data.id !== null && data.id !== ''
+      ? data.id
+      : selection.id !== undefined && selection.id !== null && selection.id !== ''
+        ? selection.id
+        : null;
     return {
       bookTitle: String(book || bookId || ''),
       bookId: bookId ? String(bookId) : '',
       bookUid: bookUid ? String(bookUid) : '',
+      dbId: dbId,
       ref: ref ? String(ref) : '',
       sectionIndex: sectionIndex,
       // The line of the text (0-based) that Otzaria opens, kept apart from
@@ -184,6 +228,8 @@
     var page = {
       id: state.nextId++,
       entry: entry || 'reader',
+      // 'unit' pages show a chapter/amud; 'word' pages show a word analysis.
+      kind: 'unit',
       // True while Otzaria's built-in split holds the reader beside this page.
       beside: false,
       view: defaultView(entry || 'reader'),
@@ -309,14 +355,18 @@
   function reloadPages() {
     return state.pages.slice().reduce(function (chain, page) {
       return chain.then(function () {
-        return page.req ? loadPage(page, page.req) : null;
+        if (!page.req) return null;
+        // A word-analysis page re-analyses against the new data; converting it
+        // to an ordinary passage page would lose the result it exists for.
+        if (page.kind === 'word') return analyseWordPage(page);
+        return loadPage(page, page.req);
       });
     }, Promise.resolve());
   }
 
   function repaintActive() {
     var page = activePage();
-    if (page && page.unit) repaint(page, readScrolls());
+    if (page && (page.unit || page.kind === 'word')) repaint(page, readScrolls());
   }
 
   // ---- scrolling ----------------------------------------------------------
@@ -357,9 +407,18 @@
     // Ambiguous: need a category hint from the library tree.
     var pick = null;
     if (hint && hint.path) {
+      // The tree walk reports the category *titles* from the root down.
+      // Otzaria's category names and Sefaria's differ in joinery ("תלמוד בבלי"
+      // vs the segments "תלמוד/בבלי"), so after the exact substring try, match
+      // on both sides with every separator, space and quote removed.
+      var squash = function (s) {
+        return String(s || '').replace(/[^0-9A-Za-zא-ת]+/g, '').toLowerCase();
+      };
+      var hintSquashed = squash(hint.path);
       for (var i = 0; i < entry.length; i++) {
         var catHe = (manifest.books[entry[i]].catHe || []).join('/');
-        if (catHe && hint.path.indexOf(catHe) >= 0) {
+        if (!catHe) continue;
+        if (hint.path.indexOf(catHe) >= 0 || hintSquashed.indexOf(squash(catHe)) >= 0) {
           pick = entry[i];
           break;
         }
@@ -369,8 +428,19 @@
     return { ambiguous: entry, title: title };
   };
 
-  App.treeHintFor = function (bookTitle) {
-    if (!bookTitle) return Promise.resolve(null);
+  /**
+   * Find the reader book named by `bookTitle` in Otzaria's library tree and
+   * report its category chain. `matchId` may be the book's stable uid, its
+   * numeric library id, or (weakest) its title-as-bookId; uid/id matches name
+   * one specific book, which is what disambiguates same-titled texts (the
+   * reader's Mishnah Berakhot and Bavli Berakhot are both just "ברכות").
+   *
+   * The chain is rebuilt from the tree nodes' titles: the host's own `path`
+   * uses id segments whenever a title is not unique among siblings, which
+   * never matches the pack's Hebrew category names.
+   */
+  App.treeHintFor = function (bookTitle, matchId) {
+    if (!bookTitle && !matchId) return Promise.resolve(null);
     if (!state.treePromise) {
       state.treePromise = window.Otzaria
         .call('library.getTree')
@@ -384,20 +454,41 @@
     return state.treePromise.then(function (tree) {
       if (!tree) return null;
       var want = NS.normalizeTitle(bookTitle);
-      var found = null;
-      (function walk(node) {
-        if (!node || found) return;
+      var wanted = matchId === undefined || matchId === null ? '' : String(matchId);
+      var byUid = null;
+      var byDbId = null;
+      var byTitle = null;
+      (function walk(node, chain) {
+        if (!node || (byUid && byDbId)) return;
+        var myChain = chain.concat([node.title || '']);
+        var path = myChain.join('/');
         var books = node.books || [];
         for (var i = 0; i < books.length; i++) {
-          if (NS.normalizeTitle(books[i].title) === want) {
-            found = { path: node.path || '', title: books[i].title, bookId: books[i].bookId };
-            return;
+          var entry = books[i];
+          var hint = {
+            path: path,
+            title: entry.title,
+            bookId: entry.bookId,
+            bookUid: entry.bookUid,
+            id: entry.id,
+          };
+          if (!byUid && wanted && entry.bookUid != null && String(entry.bookUid) === wanted) {
+            byUid = hint;
+          }
+          if (!byDbId && wanted && entry.id != null && String(entry.id) === wanted) {
+            byDbId = hint;
+          }
+          if (!byTitle && want && NS.normalizeTitle(entry.title) === want) {
+            byTitle = hint;
           }
         }
         var cats = node.categories || [];
-        for (var j = 0; j < cats.length; j++) walk(cats[j]);
-      })(tree);
-      return found;
+        for (var j = 0; j < cats.length; j++) walk(cats[j], myChain);
+      })(tree, []);
+      // Title matching alone returns whichever same-named book the walk meets
+      // first, which silently picks the wrong text for ambiguous titles; the
+      // uid/db-id matches above name one specific book, so they win.
+      return byUid || byDbId || byTitle;
     });
   };
 
@@ -411,6 +502,7 @@
       req.bookTitle = String(req.bookId);
     }
     page.req = req;
+    page.kind = 'unit';
     page.entry = req.entry || page.entry;
     page.label = req.bookTitle || page.label;
     var token = (page.token = (page.token || 0) + 1);
@@ -421,7 +513,7 @@
       return Promise.resolve();
     }
 
-    return App.treeHintFor(req.bookTitle)
+    return App.treeHintFor(req.bookTitle, req.bookUid || req.dbId || req.bookId)
       .then(function (hint) {
         if (token !== page.token) return null;
         var resolved = App.resolveWork(req.bookTitle, hint);
@@ -478,6 +570,17 @@
       }
       var unit = Ref.unitFor(chunk, parsed);
       if (!unit) {
+        setScreen(page, function () {
+          NS.showUnitMissing(book, parsed, req);
+        });
+        return null;
+      }
+      // Older packs can hold a unit whose every line is untranslated. Show the
+      // honest "no translation" screen instead of a blank page.
+      var hasEnglish = unit.e.some(function (seg) {
+        return NS.safeText(seg || '').trim();
+      });
+      if (!hasEnglish) {
         setScreen(page, function () {
           NS.showUnitMissing(book, parsed, req);
         });
@@ -627,6 +730,241 @@
     return focused;
   }
 
+  // ---- word submenu (native sub-menu of candidate renderings) ---------------
+  //
+  // The manifest declares the submenu with one static child, "Analyse word
+  // in English…", so the entry works even before this plugin instance runs.
+  // While it runs, each single-word selection replaces the children with
+  // that word's candidate renderings in the current book — most common
+  // first, phrases included, every entry on multiple hits — followed by the
+  // static child. Clicking a candidate opens the word page with that
+  // rendering preselected; the click handler re-validates the candidate
+  // against the word actually selected, so stale entries degrade to a
+  // plain analysis instead of a wrong answer.
+
+  var wordMenuState = { timer: null, seq: 0, sent: '' };
+
+  function wordAnalyseChild() {
+    return {
+      id: MENU_WORD_ID,
+      type: 'item',
+      title: NS.t('נתח את המילה באנגלית'),
+      icon: MENU_ICON,
+      openPlugin: true,
+      param: 'selection',
+    };
+  }
+
+  function setWordMenu(title, children) {
+    var patch = { title: title, children: children };
+    var sig = JSON.stringify(patch);
+    if (sig === wordMenuState.sent) return;
+    wordMenuState.sent = sig;
+    window.Otzaria
+      .call('reader.updateContextMenuItem', { id: MENU_WORD_SUBMENU_ID, patch: patch })
+      ['catch'](function (err) {
+        // Hosts without dynamic items keep the static child only.
+        NS.log('word submenu update failed', err && err.code);
+        wordMenuState.sent = '';
+      });
+  }
+
+  function resetWordMenu() {
+    setWordMenu(NS.t('אנגלית עבור'), [wordAnalyseChild()]);
+  }
+
+  function onSelectionChangedForMenu(payload) {
+    var seq = ++wordMenuState.seq;
+    if (wordMenuState.timer) clearTimeout(wordMenuState.timer);
+    wordMenuState.timer = setTimeout(function () {
+      refreshWordMenu(payload || {}, seq);
+    }, 200);
+  }
+
+  function refreshWordMenu(payload, seq) {
+    if (!NS.WordAnalysis || !state.manifest) {
+      resetWordMenu();
+      return;
+    }
+    var text =
+      payload.text || payload.renderedSelectedText || payload.selectedText || payload.selection || '';
+    if (text && typeof text === 'object') text = text.text || text.selectedText || '';
+    var wordInfo = NS.WordAnalysis.wordFromPayload(
+      { selectedText: String(text || '') },
+      {}
+    );
+    if (!wordInfo.word) {
+      resetWordMenu();
+      return;
+    }
+    var req = readerLocation(payload);
+    if (!req.bookTitle && !req.bookId && !req.bookUid && req.dbId === null) {
+      resetWordMenu();
+      return;
+    }
+    App.treeHintFor(req.bookTitle, req.bookUid || req.dbId || req.bookId)
+      .then(function (hint) {
+        if (seq !== wordMenuState.seq) return null;
+        var resolved = App.resolveWork(req.bookTitle, hint);
+        if (resolved.error || resolved.ambiguous) {
+          resetWordMenu();
+          return null;
+        }
+        var book = state.manifest.books[resolved.work];
+        return NS.Data.book(book.chunk).then(function (chunk) {
+          if (seq !== wordMenuState.seq) return;
+          var result = NS.WordAnalysis.analyse(book, chunk, wordInfo, {});
+          var children = [];
+          (result.listing || []).forEach(function (c, i) {
+            children.push({
+              id: MENU_WORD_CAND_PREFIX + i,
+              type: 'item',
+              title: c.text,
+              icon: MENU_ICON,
+              openPlugin: true,
+              param: { word: wordInfo.word, candidate: c.text },
+            });
+          });
+          children.push(wordAnalyseChild());
+          setWordMenu(
+            NS.t('אנגלית עבור') + ' ' + (wordInfo.display || wordInfo.word),
+            children
+          );
+        });
+      })
+      ['catch'](function (err) {
+        NS.log('word submenu refresh failed', err && err.code);
+      });
+  }
+
+  // ---- word analysis pages --------------------------------------------------
+
+  /**
+   * The "Analyse word in English" context-menu action. With a single word to
+   * analyse it opens a word page and searches the whole current text; with no
+   * usable word (nothing selected, or no text open) it falls back to exactly
+   * what "Translate selected passage" does.
+   */
+  function openWordAnalysis(req, payload) {
+    var wordInfo = NS.WordAnalysis
+      ? NS.WordAnalysis.wordFromPayload(payload, req)
+      : { word: null, display: '', phrase: '', multiWord: false };
+    var hasText = !!req && !!(req.bookTitle || req.bookId);
+    if (!hasText || (!wordInfo.word && !wordInfo.phrase)) {
+      req.entry = 'selection';
+      openPage('selection', req, !!NS.settings.splitNewPages);
+      return Promise.resolve(null);
+    }
+    var page = createPage('word');
+    page.kind = 'word';
+    page.wordInfo = wordInfo;
+    // A word-submenu click carries the chosen rendering in its param. Trust
+    // it only when it was computed for the word actually selected (the
+    // submenu entries can be stale if the selection moved on since).
+    page.wordSelectedCandidate = null;
+    page._wordSelected = null;
+    var param = payload && payload.param;
+    if (
+      param &&
+      typeof param === 'object' &&
+      param.candidate &&
+      wordInfo.word &&
+      param.word &&
+      NS.normalizeHebrew(String(param.word)) === wordInfo.word
+    ) {
+      page.wordSelectedCandidate = String(param.candidate);
+    }
+    page.wordReq = req;
+    page.req = req;
+    page.label = wordInfo.display || wordInfo.word || NS.t('ניתוח מילה');
+    activatePage(page);
+    return analyseWordPage(page);
+  }
+
+  /** Resolve the word page's text, analyse the word in it, and draw the result. */
+  function analyseWordPage(page) {
+    var req = page.wordReq || page.req || {};
+    var token = (page.token = (page.token || 0) + 1);
+    page.kind = 'word';
+    renderTabs();
+    if (!state.manifest) {
+      setScreen(page, function () {
+        NS.setStatus(NS.t('הנתונים עדיין נטענים…'), 'info');
+      });
+      return Promise.resolve(null);
+    }
+    setScreen(page, function () {
+      var host = NS.renderHost();
+      if (!host) return;
+      var box = el('div', 'empty');
+      var h = el('h2', null, NS.t('מחפש את המילה בכל הספר…'));
+      box.appendChild(h);
+      host.appendChild(box);
+    });
+    if (!req.bookTitle && req.bookId) req.bookTitle = String(req.bookId);
+    return App.treeHintFor(req.bookTitle, req.bookUid || req.dbId || req.bookId)
+      .then(function (hint) {
+        if (token !== page.token || !pageById(page.id)) return null;
+        var resolved = App.resolveWork(req.bookTitle, hint);
+        if (resolved.error === 'no-title') {
+          setScreen(page, function () {
+            NS.setStatus(NS.t('לא התקבל שם ספר מהקורא.'), 'warn');
+          });
+          return null;
+        }
+        if (resolved.error === 'not-in-pack') {
+          setScreen(page, function () {
+            NS.showNoEnglish(req.bookTitle);
+          });
+          return null;
+        }
+        if (resolved.ambiguous) {
+          setScreen(page, function () {
+            NS.showAmbiguous(resolved.ambiguous, req, function () {
+              analyseWordPage(page);
+            });
+          });
+          return null;
+        }
+        var book = state.manifest.books[resolved.work];
+        page.bookKey = resolved.work;
+        page.book = book;
+        return NS.Data.book(book.chunk).then(function (chunk) {
+          if (token !== page.token || !pageById(page.id)) return null;
+          var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
+          var result = NS.WordAnalysis.analyse(book, chunk, page.wordInfo, {
+            preferredUnit: parsed ? parsed.chapter : null,
+            selectedCandidate: page.wordSelectedCandidate,
+          });
+          page.wordResult = result;
+          page.chunk = chunk;
+          page.paint = function () {
+            return NS.WordAnalysis.renderPage(page, result, book);
+          };
+          if (isActive(page)) repaint(page, null);
+          else renderTabs();
+          return result;
+        });
+      })
+      ['catch'](function (err) {
+        NS.log('word analysis failed', err);
+        if (token !== page.token) return null;
+        setScreen(page, function () {
+          NS.setStatus(NS.t('שגיאה בטעינה') + ': ' + (err && err.message), 'error');
+        });
+        return null;
+      });
+  }
+
+  /** Open the ordinary passage page for a request (the word page's fallback button). */
+  App.openPhrasePage = function (req) {
+    var copy = {};
+    req = req || {};
+    for (var k in req) copy[k] = req[k];
+    copy.entry = 'selection';
+    return openPage('selection', copy, !!NS.settings.splitNewPages);
+  };
+
   // ---- view ---------------------------------------------------------------
 
   App.currentView = function () {
@@ -639,7 +977,7 @@
     var page = activePage();
     if (!page) return;
     page.view = view;
-    if (!page.beside) {
+    if (!page.beside && page.kind !== 'word') {
       // The remembered view is for pages that are not beside the reader.
       NS.settings.viewForContext = NS.settings.viewForContext || {};
       NS.settings.viewForContext[page.entry] = view;

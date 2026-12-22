@@ -67,5 +67,32 @@
     'הקורא לצד התרגום מציג ספר אחר, ולכן העמוד נפתח בלי קורא.':
       'The reader beside the plugin shows another text, so this page opened without a reader.',
     'לא ניתן לפתוח את הספר לצד התרגום.': 'This text could not be opened beside the English page.',
+    'אין תרגום אנגלי זמין לשורה זו': 'No English translation is available for this line.',
+    'אפשרויות נוספות': 'Other renderings',
+    'הבחירה מכילה כמה מילים, ולכן מוצג הקטע כולו':
+      'The selection contains several words, so the passage is shown instead.',
+    'המילה מופיעה רק': 'This word occurs only',
+    'הקטע': 'The passage',
+    'לא ניתן לבודד תרגום אחד': 'A single English rendering could not be isolated',
+    'לא נמצא הקטע המכיל מילה זו בחבילה':
+      'The passage containing this word was not found in the library.',
+    'מהקטעים שנותחו מכילים אותו': 'of the analysed passages contain it',
+    'מופעים שנותחו': 'Analysed occurrences',
+    'מוצג הקטע שבו היא מופיעה': 'so the passage containing it is shown instead.',
+    'מילה זו לא נמצאה בחבילה': 'This word was not found in the library.',
+    'מחפש את המילה בכל הספר…': 'Searching this text for the word…',
+    'ניתוח מילה': 'Word analysis',
+    'סך הכל': 'in total',
+    'עוד קטעים נותחו': 'more analysed passages not shown',
+    'פעם בספר זה': 'time in this text',
+    'פעמים בספר זה': 'times in this text',
+    'פתח את כל הקטע באנגלית': 'Open the full passage in English',
+    'קטע בספר זה מכיל מילה זו': 'passage in this text contains this word',
+    'קטעים בספר זה מכילים מילה זו': 'passages in this text contain this word',
+    'קטעים נותחו': 'passages analysed',
+    'תרגום המילה באנגלית': 'This word in English',
+    'אנגלית עבור': 'English for',
+    'נתח את המילה באנגלית': 'Analyse word in English…',
+    'קטעים עם תרגום זה': 'Passages with this rendering',
   };
 })();

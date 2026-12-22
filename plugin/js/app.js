@@ -19,8 +19,9 @@
   var Ref = NS.Ref;
   var App = (NS.App = {});
 
-  // Context-menu item id declared in manifest.json.
+  // Context-menu item ids declared in manifest.json.
   var MENU_TRANSLATE_ID = 'english-translation';
+  var MENU_WORD_ID = 'english-word-analysis';
 
   // The view-bar buttons, one per view, kept so the active one can be marked.
   var viewButtons = [];
@@ -75,14 +76,22 @@
         });
     });
 
-    // The context-menu action opens the selected passage on a new page: the
-    // whole section it belongs to, scrolled to and outlined, never a window of
-    // nearby passages.
+    // The context-menu actions: "Translate selected passage" opens the whole
+    // section the selection belongs to on a new page, scrolled to and
+    // outlined. "Analyse word in English" instead searches the current text
+    // for the clicked word and isolates its English rendering (see
+    // js/word-analysis.js); it falls back to that same passage when the word
+    // cannot be isolated.
     window.Otzaria.on('reader.context_menu_item_clicked', function (payload) {
       payload = payload || {};
-      if (payload.itemId && payload.itemId !== MENU_TRANSLATE_ID) return;
+      var itemId = payload.itemId || '';
+      if (itemId && itemId !== MENU_TRANSLATE_ID && itemId !== MENU_WORD_ID) return;
       var req = readerLocation(payload);
       req.selection = payload.selectedText || payload.selection || '';
+      if (itemId === MENU_WORD_ID) {
+        openWordAnalysis(req, payload);
+        return;
+      }
       req.entry = 'selection';
       openPage('selection', req, !!NS.settings.splitNewPages);
     });
@@ -90,8 +99,12 @@
     // Follow the reader: the active page is kept in step with the current
     // reference. The location normalizer accepts both current and older SDK
     // payload spellings, so missing optional fields do not break updates.
+    // A word-analysis page is not following anything: it answers a question
+    // about the whole text, so reader movement leaves it alone.
     window.Otzaria.on('reader.current_ref_changed', function (payload) {
       if (!NS.settings.follow) return;
+      var active = activePage();
+      if (active && active.kind === 'word') return;
       var req = readerLocation(payload || {});
       if (!req.bookTitle && !req.bookId && !req.ref) return;
       req.entry = 'reader';
@@ -184,6 +197,8 @@
     var page = {
       id: state.nextId++,
       entry: entry || 'reader',
+      // 'unit' pages show a chapter/amud; 'word' pages show a word analysis.
+      kind: 'unit',
       // True while Otzaria's built-in split holds the reader beside this page.
       beside: false,
       view: defaultView(entry || 'reader'),
@@ -309,14 +324,18 @@
   function reloadPages() {
     return state.pages.slice().reduce(function (chain, page) {
       return chain.then(function () {
-        return page.req ? loadPage(page, page.req) : null;
+        if (!page.req) return null;
+        // A word-analysis page re-analyses against the new data; converting it
+        // to an ordinary passage page would lose the result it exists for.
+        if (page.kind === 'word') return analyseWordPage(page);
+        return loadPage(page, page.req);
       });
     }, Promise.resolve());
   }
 
   function repaintActive() {
     var page = activePage();
-    if (page && page.unit) repaint(page, readScrolls());
+    if (page && (page.unit || page.kind === 'word')) repaint(page, readScrolls());
   }
 
   // ---- scrolling ----------------------------------------------------------
@@ -369,8 +388,8 @@
     return { ambiguous: entry, title: title };
   };
 
-  App.treeHintFor = function (bookTitle) {
-    if (!bookTitle) return Promise.resolve(null);
+  App.treeHintFor = function (bookTitle, bookId) {
+    if (!bookTitle && !bookId) return Promise.resolve(null);
     if (!state.treePromise) {
       state.treePromise = window.Otzaria
         .call('library.getTree')
@@ -384,20 +403,29 @@
     return state.treePromise.then(function (tree) {
       if (!tree) return null;
       var want = NS.normalizeTitle(bookTitle);
-      var found = null;
+      var byId = null;
+      var byTitle = null;
       (function walk(node) {
-        if (!node || found) return;
+        if (!node) return;
         var books = node.books || [];
         for (var i = 0; i < books.length; i++) {
-          if (NS.normalizeTitle(books[i].title) === want) {
-            found = { path: node.path || '', title: books[i].title, bookId: books[i].bookId };
-            return;
+          var entry = books[i];
+          if (!byId && bookId && (entry.bookId === bookId || entry.bookUid === bookId)) {
+            byId = { path: node.path || '', title: entry.title, bookId: entry.bookId };
+          }
+          if (!byTitle && want && NS.normalizeTitle(entry.title) === want) {
+            byTitle = { path: node.path || '', title: entry.title, bookId: entry.bookId };
           }
         }
         var cats = node.categories || [];
         for (var j = 0; j < cats.length; j++) walk(cats[j]);
       })(tree);
-      return found;
+      // An id match names one specific Otzaria book, so its category path is
+      // trustworthy even when another text shares the title (the reader's
+      // Mishnah Berakhot and Bavli Berakhot are both just "ברכות"). Title
+      // matching alone returns whichever same-named book the walk meets
+      // first, which silently picks the wrong text for ambiguous titles.
+      return byId || byTitle;
     });
   };
 
@@ -411,6 +439,7 @@
       req.bookTitle = String(req.bookId);
     }
     page.req = req;
+    page.kind = 'unit';
     page.entry = req.entry || page.entry;
     page.label = req.bookTitle || page.label;
     var token = (page.token = (page.token || 0) + 1);
@@ -421,7 +450,7 @@
       return Promise.resolve();
     }
 
-    return App.treeHintFor(req.bookTitle)
+    return App.treeHintFor(req.bookTitle, req.bookId || req.bookUid)
       .then(function (hint) {
         if (token !== page.token) return null;
         var resolved = App.resolveWork(req.bookTitle, hint);
@@ -478,6 +507,17 @@
       }
       var unit = Ref.unitFor(chunk, parsed);
       if (!unit) {
+        setScreen(page, function () {
+          NS.showUnitMissing(book, parsed, req);
+        });
+        return null;
+      }
+      // Older packs can hold a unit whose every line is untranslated. Show the
+      // honest "no translation" screen instead of a blank page.
+      var hasEnglish = unit.e.some(function (seg) {
+        return NS.safeText(seg || '').trim();
+      });
+      if (!hasEnglish) {
         setScreen(page, function () {
           NS.showUnitMissing(book, parsed, req);
         });
@@ -627,6 +667,117 @@
     return focused;
   }
 
+  // ---- word analysis pages --------------------------------------------------
+
+  /**
+   * The "Analyse word in English" context-menu action. With a single word to
+   * analyse it opens a word page and searches the whole current text; with no
+   * usable word (nothing selected, or no text open) it falls back to exactly
+   * what "Translate selected passage" does.
+   */
+  function openWordAnalysis(req, payload) {
+    var wordInfo = NS.WordAnalysis
+      ? NS.WordAnalysis.wordFromPayload(payload, req)
+      : { word: null, display: '', phrase: '', multiWord: false };
+    var hasText = !!req && !!(req.bookTitle || req.bookId);
+    if (!hasText || (!wordInfo.word && !wordInfo.phrase)) {
+      req.entry = 'selection';
+      openPage('selection', req, !!NS.settings.splitNewPages);
+      return Promise.resolve(null);
+    }
+    var page = createPage('word');
+    page.kind = 'word';
+    page.wordInfo = wordInfo;
+    page.wordReq = req;
+    page.req = req;
+    page.label = wordInfo.display || wordInfo.word || NS.t('ניתוח מילה');
+    activatePage(page);
+    return analyseWordPage(page);
+  }
+
+  /** Resolve the word page's text, analyse the word in it, and draw the result. */
+  function analyseWordPage(page) {
+    var req = page.wordReq || page.req || {};
+    var token = (page.token = (page.token || 0) + 1);
+    page.kind = 'word';
+    renderTabs();
+    if (!state.manifest) {
+      setScreen(page, function () {
+        NS.setStatus(NS.t('הנתונים עדיין נטענים…'), 'info');
+      });
+      return Promise.resolve(null);
+    }
+    setScreen(page, function () {
+      var host = NS.renderHost();
+      if (!host) return;
+      var box = el('div', 'empty');
+      var h = el('h2', null, NS.t('מחפש את המילה בכל הספר…'));
+      box.appendChild(h);
+      host.appendChild(box);
+    });
+    if (!req.bookTitle && req.bookId) req.bookTitle = String(req.bookId);
+    return App.treeHintFor(req.bookTitle, req.bookId || req.bookUid)
+      .then(function (hint) {
+        if (token !== page.token || !pageById(page.id)) return null;
+        var resolved = App.resolveWork(req.bookTitle, hint);
+        if (resolved.error === 'no-title') {
+          setScreen(page, function () {
+            NS.setStatus(NS.t('לא התקבל שם ספר מהקורא.'), 'warn');
+          });
+          return null;
+        }
+        if (resolved.error === 'not-in-pack') {
+          setScreen(page, function () {
+            NS.showNoEnglish(req.bookTitle);
+          });
+          return null;
+        }
+        if (resolved.ambiguous) {
+          setScreen(page, function () {
+            NS.showAmbiguous(resolved.ambiguous, req, function () {
+              analyseWordPage(page);
+            });
+          });
+          return null;
+        }
+        var book = state.manifest.books[resolved.work];
+        page.bookKey = resolved.work;
+        page.book = book;
+        return NS.Data.book(book.chunk).then(function (chunk) {
+          if (token !== page.token || !pageById(page.id)) return null;
+          var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
+          var result = NS.WordAnalysis.analyse(book, chunk, page.wordInfo, {
+            preferredUnit: parsed ? parsed.chapter : null,
+          });
+          page.wordResult = result;
+          page.chunk = chunk;
+          page.paint = function () {
+            return NS.WordAnalysis.renderPage(page, result, book);
+          };
+          if (isActive(page)) repaint(page, null);
+          else renderTabs();
+          return result;
+        });
+      })
+      ['catch'](function (err) {
+        NS.log('word analysis failed', err);
+        if (token !== page.token) return null;
+        setScreen(page, function () {
+          NS.setStatus(NS.t('שגיאה בטעינה') + ': ' + (err && err.message), 'error');
+        });
+        return null;
+      });
+  }
+
+  /** Open the ordinary passage page for a request (the word page's fallback button). */
+  App.openPhrasePage = function (req) {
+    var copy = {};
+    req = req || {};
+    for (var k in req) copy[k] = req[k];
+    copy.entry = 'selection';
+    return openPage('selection', copy, !!NS.settings.splitNewPages);
+  };
+
   // ---- view ---------------------------------------------------------------
 
   App.currentView = function () {
@@ -639,7 +790,7 @@
     var page = activePage();
     if (!page) return;
     page.view = view;
-    if (!page.beside) {
+    if (!page.beside && page.kind !== 'word') {
       // The remembered view is for pages that are not beside the reader.
       NS.settings.viewForContext = NS.settings.viewForContext || {};
       NS.settings.viewForContext[page.entry] = view;

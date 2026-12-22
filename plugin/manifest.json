@@ -39,6 +39,14 @@
           "icon": "fluent:translate_24_regular",
           "openPlugin": true,
           "param": "selection"
+        },
+        {
+          "id": "english-word-analysis",
+          "type": "item",
+          "title": "Analyse word in English",
+          "icon": "fluent:translate_24_regular",
+          "openPlugin": true,
+          "param": "selection"
         }
       ]
     },

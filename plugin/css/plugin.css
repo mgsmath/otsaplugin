@@ -551,6 +551,135 @@ select {
   color: var(--color-on-surface);
 }
 
+/* ---- missing translation placeholder ------------------------------------- */
+
+.seg-missing {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-style: italic;
+  color: var(--color-on-surface-variant);
+}
+
+/* ---- word analysis --------------------------------------------------------- */
+
+.word-analysis {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.word-title {
+  font-family: var(--font-ui);
+  font-size: 1.25rem;
+  margin: 4px 0 2px;
+}
+
+.word-display {
+  color: var(--color-primary);
+}
+
+.word-book {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+  margin: 0 0 12px;
+}
+
+.word-count-num {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.word-answer {
+  background: var(--color-surface-container);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.word-answer-label {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 4px;
+}
+
+.word-candidate {
+  font-family: var(--font-main);
+  font-size: 1.5rem;
+  color: var(--color-primary);
+  direction: ltr;
+  text-align: left;
+}
+
+.word-candidate-count,
+.word-alternates {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+  margin-top: 4px;
+}
+
+.word-note {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  background: var(--color-surface-container-low);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.word-section {
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  margin: 18px 0 8px;
+}
+
+.word-passage {
+  border-inline-start: 2px solid var(--color-outline-variant);
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.word-occ-addr {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 2px;
+}
+
+.word-he {
+  font-family: var(--font-main);
+  direction: rtl;
+  text-align: right;
+  margin-bottom: 2px;
+}
+
+.word-en {
+  font-family: var(--font-main);
+  direction: ltr;
+  text-align: left;
+}
+
+.word-mark {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.word-more {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+}
+
+.word-actions {
+  margin-top: 16px;
+}
+
 /* ---- empty / ambiguous / coverage ---------------------------------------- */
 
 .empty,

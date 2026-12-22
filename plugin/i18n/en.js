@@ -91,5 +91,8 @@
     'קטעים בספר זה מכילים מילה זו': 'passages in this text contain this word',
     'קטעים נותחו': 'passages analysed',
     'תרגום המילה באנגלית': 'This word in English',
+    'אנגלית עבור': 'English for',
+    'נתח את המילה באנגלית': 'Analyse word in English…',
+    'קטעים עם תרגום זה': 'Passages with this rendering',
   };
 })();

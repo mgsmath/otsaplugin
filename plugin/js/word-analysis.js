@@ -36,6 +36,14 @@
   WA.MAX_ANALISED = 40;
   // Ceiling on example passages drawn on the page.
   WA.MAX_EXAMPLES = 12;
+  // A rendering sits at roughly the same relative position in its English
+  // segment as the Hebrew word does in its own. Candidates whose average
+  // position drift is larger than this are topic/background words of the
+  // passages, not the word's rendering, so neither the gated answer nor the
+  // candidate list may claim them.
+  WA.MAX_DISTANCE = 0.3;
+  // Ceiling on renderings listed as alternatives (page buttons, word submenu).
+  WA.MAX_LISTED = 8;
 
   // English function words recur in nearly every passage no matter what the
   // Hebrew word is, so they can never be evidence for a rendering. Content
@@ -45,7 +53,8 @@
   (
     'the a an and or of to in on for with by at from as is are was were be been being ' +
     'it its this that these those he she they we you i his her their our your my him them us me ' +
-    'not if but than then when while which who whom whose what where into over under upon per'
+    'not if but than then when while which who whom whose what where into over under upon per ' +
+    'so even thus hence do does did have has had himself herself itself themselves'
   )
     .split(' ')
     .forEach(function (w) {
@@ -208,17 +217,12 @@
   WA.englishTokens = englishTokens;
 
   /**
-   * Rank English words/bigrams by how many analysed passages contain them.
-   *
-   * Ties are broken by relative position: the Hebrew word sits at some
-   * fraction of its segment, so a candidate sitting at a similar fraction of
-   * the English segments is likelier to be its rendering than a topic word
-   * that merely recurs.
-   *
-   * @returns {Array<{text:string, count:number, distance:number}>} candidates
-   *   meeting the frequency gate, best first (possibly empty).
+   * Every English word/bigram's evidence across the passages, ungated:
+   * how many passages contain it (`count`) and its average relative-position
+   * drift from the Hebrew word (`distance`). Sorted most-common first; ties
+   * break on smaller drift, then bigrams, then alphabetically.
    */
-  WA.rankCandidates = function (occurrences) {
+  function candidateStats(occurrences) {
     var analysed = occurrences.length;
     if (!analysed) return [];
     var stats = {}; // key -> {text, count, distanceSum, isBigram}
@@ -250,18 +254,15 @@
         offer(bigram, bigram, j);
       }
     }
-    var minimum = Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed / 2));
     var out = [];
     Object.keys(stats).forEach(function (key) {
       var s = stats[key];
-      if (s.count >= minimum) {
-        out.push({
-          text: s.text,
-          count: s.count,
-          distance: s.distanceSum / s.count,
-          isBigram: s.isBigram,
-        });
-      }
+      out.push({
+        text: s.text,
+        count: s.count,
+        distance: s.distanceSum / s.count,
+        isBigram: s.isBigram,
+      });
     });
     out.sort(function (a, b) {
       if (b.count !== a.count) return b.count - a.count;
@@ -270,6 +271,100 @@
       return a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
     });
     return out;
+  }
+
+  /**
+   * Rank English words/bigrams by how many analysed passages contain them.
+   *
+   * Ties are broken by relative position: the Hebrew word sits at some
+   * fraction of its segment, so a candidate sitting at a similar fraction of
+   * the English segments is likelier to be its rendering than a topic word
+   * that merely recurs.
+   *
+   * A candidate is gated in only when it appears in at least half of the
+   * analysed passages AND sits at a matching relative position
+   * (`distance <= WA.MAX_DISTANCE`): the half alone admits background words
+   * that merely follow the Hebrew word ("said" after a name, say).
+   *
+   * @returns {Array<{text:string, count:number, distance:number}>} candidates
+   *   meeting the frequency gate, best first (possibly empty).
+   */
+  WA.rankCandidates = function (occurrences) {
+    var analysed = occurrences.length;
+    if (!analysed) return [];
+    var minimum = Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed / 2));
+    return candidateStats(occurrences).filter(function (c) {
+      return c.count >= minimum && c.distance <= WA.MAX_DISTANCE;
+    });
+  };
+
+  /**
+   * The ordered list of plausible renderings to offer the user: the dominant
+   * one first, then context variants and phrase renderings, most common
+   * first. A word is listed only on multiple hits — at least
+   * `WA.MIN_OCCURRENCES` passages and 15% of those analysed — and only when
+   * it sits at the Hebrew word's relative position, so one-offs and
+   * background vocabulary never appear.
+   *
+   * A bigram and its constituent words usually evidence the same rendering
+   * ("torah scholar" vs "scholar"): when a bigram is listed, its words are
+   * dropped if the bigram is about as common; when a constituent word is far
+   * commoner than the bigram, the bigram is dropped instead ("shmuel" over
+   * "shmuel said").
+   */
+  WA.listCandidates = function (occurrences) {
+    var analysed = occurrences.length;
+    if (!analysed) return [];
+    var minimum = Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed * 0.15));
+    var kept = candidateStats(occurrences).filter(function (c) {
+      return c.count >= minimum && c.distance <= WA.MAX_DISTANCE;
+    });
+    var byText = {};
+    kept.forEach(function (c) {
+      byText[c.text] = c;
+    });
+    function constituents(bigram) {
+      return bigram.text.split(' ');
+    }
+    // A constituent far commoner than the bigram is the rendering; drop the bigram.
+    kept = kept.filter(function (c) {
+      if (!c.isBigram) return true;
+      return !constituents(c).some(function (w) {
+        var u = byText[w];
+        return u && u.count >= c.count + 5;
+      });
+    });
+    var keptBigrams = kept.filter(function (c) {
+      return c.isBigram;
+    });
+    // A bigram about as common as its constituent word replaces that word.
+    kept = kept.filter(function (c) {
+      if (c.isBigram) return true;
+      return !keptBigrams.some(function (b) {
+        return constituents(b).indexOf(c.text) >= 0 && b.count >= c.count - 2;
+      });
+    });
+    return kept.slice(0, WA.MAX_LISTED);
+  };
+
+  /** The occurrences whose English actually uses `text` (word or bigram). */
+  WA.passagesFor = function (occurrences, text) {
+    if (!text) return occurrences;
+    var parts = String(text).toLowerCase().split(/\s+/).filter(Boolean);
+    return occurrences.filter(function (occ) {
+      var tokens = englishTokens(occ.english);
+      for (var i = 0; i + parts.length <= tokens.length; i++) {
+        var ok = true;
+        for (var j = 0; j < parts.length; j++) {
+          if (tokens[i + j] !== parts[j]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) return true;
+      }
+      return false;
+    });
   };
 
   // ---- the passage fallback ---------------------------------------------------
@@ -348,6 +443,8 @@
       phrase: wordInfo.phrase || '',
       multiWord: !!wordInfo.multiWord,
       candidates: [],
+      listing: [],
+      selectedCandidate: null,
       occurrences: [],
       analysed: [],
       totalOccurrences: 0,
@@ -361,8 +458,21 @@
       result.analysed = sampleOccurrences(occurrences, WA.MAX_ANALISED);
       if (result.analysed.length >= WA.MIN_OCCURRENCES) {
         result.candidates = WA.rankCandidates(result.analysed);
+        result.listing = WA.listCandidates(result.analysed);
       }
-      if (result.candidates.length) {
+      // A rendering the user picked (from the word submenu) is a claim the
+      // listing rules already vetted, so it counts as the answer even when
+      // no single rendering reaches the stricter half-of-passages gate.
+      if (opts.selectedCandidate && result.listing.length) {
+        var wanted = String(opts.selectedCandidate).toLowerCase();
+        for (var ci = 0; ci < result.listing.length; ci++) {
+          if (result.listing[ci].text === wanted) {
+            result.selectedCandidate = result.listing[ci];
+            break;
+          }
+        }
+      }
+      if (result.candidates.length || result.selectedCandidate) {
         result.mode = 'analysed';
         return result;
       }
@@ -524,16 +634,27 @@
     }
     wrap.appendChild(head);
 
-    if (result.mode === 'analysed' && result.candidates.length) {
+    // The rendering the user picked (submenu entry or a button below), if any.
+    var listing = result.listing || [];
+    var selectedText = page._wordSelected ||
+      (result.selectedCandidate && result.selectedCandidate.text) || null;
+    var selectedEntry = null;
+    listing.forEach(function (c) {
+      if (c.text === selectedText) selectedEntry = c;
+    });
+    if (!selectedEntry) selectedText = null;
+    var primary = selectedEntry || result.candidates[0] || null;
+
+    if (primary && (result.mode === 'analysed' || selectedText)) {
       var answer = el('div', 'word-answer');
       answer.appendChild(el('div', 'word-answer-label', NS.t('תרגום המילה באנגלית')));
-      answer.appendChild(el('div', 'word-candidate', result.candidates[0].text));
+      answer.appendChild(el('div', 'word-candidate', primary.text));
       var countLine = el('div', 'word-candidate-count');
       countLine.appendChild(
         document.createTextNode(
-          result.candidates[0].text +
+          primary.text +
             ' — ' +
-            result.candidates[0].count +
+            primary.count +
             '/' +
             result.analysed.length +
             ' ' +
@@ -541,22 +662,6 @@
         )
       );
       answer.appendChild(countLine);
-      if (result.candidates.length > 1) {
-        var alt = el('div', 'word-alternates');
-        alt.appendChild(
-          document.createTextNode(
-            NS.t('אפשרויות נוספות') +
-              ': ' +
-              result.candidates
-                .slice(1, 4)
-                .map(function (c) {
-                  return c.text + ' (' + c.count + '/' + result.analysed.length + ')';
-                })
-                .join(' · ')
-          )
-        );
-        answer.appendChild(alt);
-      }
       wrap.appendChild(answer);
     } else {
       var note = el('div', 'word-note');
@@ -582,24 +687,62 @@
       wrap.appendChild(note);
     }
 
-    var shown = result.mode === 'analysed' ? result.analysed : [];
-    if (result.phraseSegment) {
+    // Every plausible rendering, most common first. Picking one filters the
+    // passages below to those that use that rendering; picking it again
+    // clears the filter. Each entry cleared the multiple-hits listing rules.
+    if (listing.length) {
+      var candHead = el('h3', 'word-section', NS.t('אפשרויות נוספות'));
+      wrap.appendChild(candHead);
+      var candRow = el('div', 'word-candidates');
+      listing.forEach(function (c) {
+        var isActive =
+          c.text === selectedText || (!selectedText && primary && c.text === primary.text);
+        var btn = el(
+          'button',
+          'word-candidate-btn' + (isActive ? ' active' : ''),
+          c.text + ' · ' + c.count + '/' + result.analysed.length
+        );
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+          page._wordSelected = c.text === selectedText ? null : c.text;
+          WA.renderPage(page, result, book);
+        });
+        candRow.appendChild(btn);
+      });
+      wrap.appendChild(candRow);
+    }
+
+    var shown = selectedText
+      ? WA.passagesFor(result.analysed, selectedText)
+      : result.mode === 'analysed'
+        ? result.analysed
+        : [];
+    var highlight = selectedText
+      ? [{ text: selectedText }]
+      : result.candidates;
+    if (result.phraseSegment && !selectedText) {
       var phraseHead = el('h3', 'word-section', NS.t('הקטע'));
       wrap.appendChild(phraseHead);
       wrap.appendChild(
         passageBlock(book, result.phraseSegment, result.word, result.candidates)
       );
-    } else if (result.multiWord || result.mode !== 'analysed') {
+    } else if (!selectedText && (result.multiWord || result.mode !== 'analysed')) {
       var missing = el('p', 'word-note', NS.t('לא נמצא הקטע המכיל מילה זו בחבילה'));
       wrap.appendChild(missing);
     }
 
     if (shown.length) {
-      wrap.appendChild(el('h3', 'word-section', NS.t('מופעים שנותחו')));
+      wrap.appendChild(
+        el(
+          'h3',
+          'word-section',
+          selectedText ? NS.t('קטעים עם תרגום זה') : NS.t('מופעים שנותחו')
+        )
+      );
       var list = el('div', 'word-occurrences');
       var limit = Math.min(shown.length, WA.MAX_EXAMPLES);
       for (var i = 0; i < limit; i++) {
-        list.appendChild(passageBlock(book, shown[i], result.word, result.candidates));
+        list.appendChild(passageBlock(book, shown[i], result.word, highlight));
       }
       wrap.appendChild(list);
       if (shown.length > limit) {

@@ -20,12 +20,14 @@ regardless of Otzaria's language setting; Hebrew source text remains right-to-le
   on a new page, split beside the reader when the Settings option is on. It shows
   the whole chapter or daf, scrolled to and outlined, rather than a cut-down
   window of nearby passages.
-- The reader context-menu action **Analyse word in English** takes a single
-  selected Hebrew word, finds its passages across the current book, and works
-  out which English word renders that word itself (the source segmentation is
-  by passage, not by word), showing the analysed passages as evidence. When the
-  word occurs too rarely, or its renderings never recur, it shows the
-  containing passage instead.
+- The reader context-menu sub-menu **English for this word** lists, for a
+  single selected Hebrew word, the English renderings that word actually
+  receives across the current book — most common first, phrase renderings
+  included, every entry backed by multiple occurrences. Picking one opens
+  its word page with that rendering's passages as evidence; **Analyse word
+  in English…** (still in the sub-menu) shows the full analysis. When the
+  word occurs too rarely, or its renderings never recur, the containing
+  passage is shown instead.
 - **Follow reader** keeps the active page in step with the reader's current
   reference. **Reader** opens the page's text in the reader at its reference.
 - The top bar, page tabs and view bar have no scroll bar: when they do not fit,

@@ -17,7 +17,8 @@
     "reader.open",
     "library.books.read",
     "fs.user_files.read",
-    "events.subscribe:reader.current_ref_changed"
+    "events.subscribe:reader.current_ref_changed",
+    "events.subscribe:reader.selection_changed"
   ],
   "network": {
     "enabled": false,
@@ -41,12 +42,20 @@
           "param": "selection"
         },
         {
-          "id": "english-word-analysis",
-          "type": "item",
-          "title": "Analyse word in English",
+          "id": "english-word-submenu",
+          "type": "submenu",
+          "title": "English for this word",
           "icon": "fluent:translate_24_regular",
-          "openPlugin": true,
-          "param": "selection"
+          "children": [
+            {
+              "id": "english-word-analysis",
+              "type": "item",
+              "title": "Analyse word in English…",
+              "icon": "fluent:translate_24_regular",
+              "openPlugin": true,
+              "param": "selection"
+            }
+          ]
         }
       ]
     },

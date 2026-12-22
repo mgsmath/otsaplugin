@@ -145,7 +145,13 @@ def main(argv=None) -> int:
         staging = tempfile.mkdtemp(prefix="otz-lite-")
         try:
             plugin_dir = stage_lite(args.plugin_dir, staging)
-            return _pack(plugin_dir, args.out, args.edition, enforce=True)
+            # The complete compact library (full Tanakh/Mishnah/Talmud with
+            # per-segment Hebrew and notes) exceeds the store's expanded-size
+            # and archive limits, just as the full edition's extended library
+            # does. Both editions are distributed as GitHub release assets and
+            # installed from file, so warn with the measurements instead of
+            # failing the build.
+            return _pack(plugin_dir, args.out, args.edition, enforce=False)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     if args.data_dir:

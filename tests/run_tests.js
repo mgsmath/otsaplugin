@@ -1893,8 +1893,19 @@ async function main() {
         'print(json.dumps({"id": m["id"], "name": m["name"], "tab": m["contributes"]["toolTab"]["title"],' +
         '"items": len(m["contributes"]["startup"]["contextMenuItems"]), "lite": "edition-lite" in h,' +
         '"files": sorted(z.namelist()), "perms": m["permissions"]}))';
-      cp.execFileSync('python3', [path.join(ROOT, 'build', 'pack_plugin.py'), '--plugin-dir', PLUGIN, '--out', full], { cwd: ROOT });
-      cp.execFileSync('python3', [path.join(ROOT, 'build', 'pack_plugin.py'), '--plugin-dir', PLUGIN, '--edition', 'lite', '--out', lite], { cwd: ROOT });
+      // Pack a data-free copy of the plugin: a built plugin/data (hundreds of
+      // MB after a local build) must not change what this test measures, and
+      // the default pack path enforces the store size limits on it.
+      const staged = path.join(dir, 'plugin-src');
+      fs.cpSync(PLUGIN, staged, {
+        recursive: true,
+        filter: (src) => {
+          const rel = path.relative(PLUGIN, src);
+          return rel !== 'data' && rel.indexOf('data' + path.sep) !== 0;
+        },
+      });
+      cp.execFileSync('python3', [path.join(ROOT, 'build', 'pack_plugin.py'), '--plugin-dir', staged, '--out', full], { cwd: ROOT });
+      cp.execFileSync('python3', [path.join(ROOT, 'build', 'pack_plugin.py'), '--plugin-dir', staged, '--edition', 'lite', '--out', lite], { cwd: ROOT });
       const f = JSON.parse(cp.execFileSync('python3', ['-c', script, full], { encoding: 'utf8' }));
       const l = JSON.parse(cp.execFileSync('python3', ['-c', script, lite], { encoding: 'utf8' }));
       eq(f.id, 'org.sefaria.otzaria-english', 'full keeps its id');

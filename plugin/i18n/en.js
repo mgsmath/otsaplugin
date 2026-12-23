@@ -89,8 +89,8 @@
     'קטעים בספר זה מכילים מילה זו': 'passages in this text contain this word',
     'קטעים נותחו': 'passages analysed',
     'תרגום המילה באנגלית': 'This word in English',
-    'תרגם': 'Translate',
-    'הצג את הקטע המכיל מילה זו': 'Show the containing passage',
+    'מכין תרגום': 'Translating',
+    'פתח את תרגום הקטע': 'Open passage translation',
     'קטעים עם תרגום זה': 'Passages with this rendering',
   };
 })();

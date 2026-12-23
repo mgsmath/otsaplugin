@@ -195,7 +195,8 @@ def case_nested_book_build(args):
             "license": "CC0",
             "text": berurah_text,
         }
-        berurah_he = {"text": {"Introduction": [], "": [["הלכה אחת", "הלכה שתיים"], ["הלכה שלוש"]]}}
+        # The real export's Hebrew has introductions the English does not.
+        berurah_he = {"text": {"Introduction": ["הקדמה"], "": [["הלכה אחת", "הלכה<br>שתיים"], ["הלכה שלוש"]]}}
         write_json(os.path.join(berurah_dir, "English", "Test.json"), berurah_en)
         write_json(os.path.join(berurah_dir, "Hebrew", "merged.json"), berurah_he)
         berurah = pipeline.build_book(

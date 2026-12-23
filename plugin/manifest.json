@@ -13,6 +13,8 @@
   "stability": "beta",
   "permissions": [
     "app.startup_contributions",
+    "app.run_on_startup",
+    "app.background_keep_alive",
     "reader.context_menu",
     "reader.open",
     "library.books.read",
@@ -42,28 +44,17 @@
           "param": "selection"
         },
         {
-          "id": "english-word-submenu",
-          "type": "submenu",
+          "id": "english-word",
+          "type": "item",
           "title": "Translate word",
           "icon": "fluent:translate_24_regular",
-          "when": {
-            "storage": {
-              "key": "wordMenu.visible",
-              "equals": true
-            }
-          },
-          "children": [
-            {
-              "id": "english-word-analysis",
-              "type": "item",
-              "title": "Analyse word in English…",
-              "icon": "fluent:translate_24_regular",
-              "openPlugin": true,
-              "param": "selection"
-            }
-          ]
+          "openPlugin": true,
+          "param": "selection",
+          "when": { "storage": { "key": "wordMenu.visible", "equals": true } }
         }
-      ]
+      ],
+      "activationEvents": ["app.startup", "reader.selection_changed", "reader.current_ref_changed"],
+      "keepAlive": true
     },
     "publishedDataTypes": []
   }

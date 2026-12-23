@@ -20,13 +20,26 @@ regardless of Otzaria's language setting; Hebrew source text remains right-to-le
   on a new page, split beside the reader when the Settings option is on. It shows
   the whole chapter or daf, scrolled to and outlined, rather than a cut-down
   window of nearby passages.
-- The reader context-menu sub-menu **Translate "<word>"** appears only for a
-  single selected Hebrew word in a book that has an English translation in
-  the pack. Its one entry is that word's rendering in the current book,
-  isolated statistically across the book's passages (most common meaning
-  when no rendering dominates); picking it opens the word page with the
-  passages that use that rendering, marked in both languages. When no
-  rendering recurs, the entry opens the containing passage instead.
+- Highlight a single Hebrew or Aramaic word and right-click: the word button's
+  label **is** its English translation, judged from the passages of the current
+  book (and from the chapter or daf you are on, when the word is in it).
+  Clicking it opens the word page with the passages that show it.
+  - If the word as written gives no answer, the search is repeated allowing for
+    common prefixes and suffixes.
+  - If that fails too, the button reads **Open passage translation**.
+  - While the text is still loading it reads **Translating "…"** and is
+    relabelled when the answer is ready. Otzaria builds a menu when it opens,
+    so an already-open menu has to be reopened to show the new label.
+  - One Hebrew word may be answered with an English phrase ("Day of
+    Atonement"). The answer is taken from the English of the line you are on;
+    the rest of the chapter only helps choose among its words.
+  - The match is statistical (the translation does not mark word pairs), so it
+    can occasionally pick a neighbouring word.
+  - **To keep the menu current while the plugin page is closed, allow the
+    plugin to run on startup and stay running in the background** in Otzaria's
+    plugin permissions. Both are off by default. Without them the button only
+    follows the selection while the plugin page is visible (for example in
+    split view).
 - **Follow reader** keeps the active page in step with the reader's current
   reference. **Reader** opens the page's text in the reader at its reference.
 - The top bar, page tabs and view bar have no scroll bar: when they do not fit,

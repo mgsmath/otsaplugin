@@ -760,9 +760,10 @@ async function main() {
         h: ['המלך הלך אל הארמון', 'המלכה נכנסה אל הארמון', 'המלך בנה ארמון'],
       }],
     };
-    const occ = WA.findOccurrences(chunk, 'ארמון');
+    eq(WA.findOccurrences(chunk, 'ארמון').length, 1, 'the first search takes the word as written');
+    const occ = WA.findOccurrences(chunk, 'ארמון', true);
     eq(occ.length, 3, 'all three passages found, prefixed forms included');
-    const ranked = WA.rankCandidates(occ);
+    const ranked = WA.listCandidates(occ);
     eq(ranked[0].text, 'palace');
     eq(ranked[0].count, 3);
     assert(ranked.every((c) => c.text !== 'the' && c.text !== 'king'), 'function/topic words do not outrank the rendering');
@@ -832,8 +833,7 @@ async function main() {
       // Hebrew word first (ratio 0), English 'king' last (ratio 1): drift 1.
       occs.push(occ('המלך הלך אל הארמון היום', 'It was then that he saw the king', 0));
     }
-    deepEq(WA.rankCandidates(occs), [], 'recurring at the wrong position is not a rendering');
-    deepEq(WA.listCandidates(occs), [], 'nor a listed alternative');
+    deepEq(WA.listCandidates(occs), [], 'recurring at the wrong position is not a rendering');
   });
   await test('passagesFor keeps only passages using the chosen rendering', async () => {
     const WA = viewEnv.NS.WordAnalysis;
@@ -847,7 +847,7 @@ async function main() {
     eq(WA.passagesFor(occs, 'replied').length, 1);
     eq(WA.passagesFor(occs, 'said so').length, 1);
   });
-  await test('when no rendering reaches the gate, the most common meaning is the answer', async () => {
+  await test('a rendering on under half the passages still stands as the most common meaning', async () => {
     const WA = viewEnv.NS.WordAnalysis;
     const he = 'היום הלך המלך אל הארמון';
     const english = [
@@ -867,9 +867,113 @@ async function main() {
     };
     const result = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'מלך' }, {}), {});
     eq(result.totalOccurrences, 10);
-    eq(result.candidates.length, 0, 'no rendering reaches the gates');
     eq(result.primary && result.primary.text, 'king', 'the most common meaning stands in');
     eq(result.mode, 'analysed');
+  });
+  await test('common Hebrew and Aramaic affixes are stripped only as far as needed', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    [['השמים', 'שמים'], ['תפלתו', 'תפלה'], ['ברכותיהם', 'ברכה'], ['מלכא', 'מלך'], ['מלתא', 'מלה'], ['קאמרי', 'אמר'], ['ובביתו', 'בית']]
+      .forEach(([a, b]) => assert(WA.affixCost(a, b) > 0, a + ' should match ' + b));
+    eq(WA.affixCost('קרית', 'קרי'), -1, 'a final ת is not simply dropped');
+    const verse = (h) => ({ h, e: 'x' });
+    const rows = [verse('שמים'), verse('שמים'), verse('השמים'), verse('מים'), verse('מים')];
+    const chunk = { units: [{ a: [1], h: rows.map((r) => r.h), e: rows.map((r) => r.e) }] };
+    deepEq(WA.findOccurrences(chunk, 'השמים', true).map((o) => o.token), ['שמים', 'שמים', 'השמים']);
+  });
+  await test('a suffixed word is found on the second search, and an unmatched one is not', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['סוסיהם רצו', 'ראיתי סוס', 'סוסו גדול', 'אין כאן', 'עוד שורה'];
+    const e = ['their horse ran', 'I saw a horse', 'his horse is big', 'nothing here', 'another line'];
+    const chunk = { units: [{ a: [1], h, e }] };
+    const found = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'סוסי' }, {}), {});
+    eq(found.affixes, true);
+    eq(found.primary && found.primary.text, 'horse');
+    const none = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'גמל' }, {}), {});
+    eq(none.primary, null);
+  });
+  await test('a word that is common everywhere does not beat the specific rendering', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = [];
+    const e = [];
+    for (let i = 0; i < 4; i++) { h.push('חמה'); e.push('said sun' + ' w' + i); }
+    for (let i = 0; i < 40; i++) { h.push('דבר'); e.push('said v' + i); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    eq(WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'חמה' }, {}), {}).primary.text, 'sun');
+  });
+  await test('an unmatched word turns the menu item into a passage-translation button', async () => {
+    const e = loadPlugin({
+      'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),
+      'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
+      'reader.getCurrentState': () => null,
+      'library.getTree': () => null,
+    }, { fixture: true });
+    await boot(e);
+    e.emit('reader.selection_changed', { text: 'תהו', currentBook: 'בראשית', currentBookId: 'בראשית', currentRef: 'פרק א', currentIndex: 1 });
+    await new Promise((r) => setTimeout(r, 150));
+    const patch = e.calls.filter((c) => c.method === 'reader.updateContextMenuItem').pop().payload.patch;
+    eq(patch.title, 'Open passage translation');
+    e.emit('reader.context_menu_item_clicked', {
+      itemId: 'english-word', param: patch.param, selectedText: 'תהו',
+      currentBook: 'בראשית', currentBookId: 'בראשית', currentRef: 'פרק א', currentIndex: 1,
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    const host = e.fixture.document.getElementById('render-host');
+    eq(host.querySelectorAll('.word-analysis').length, 0, 'the passage page, not the word page');
+    assert(host.textContent.indexOf('without form') >= 0, 'the passage is translated');
+  });
+  await test('the hidden background copy labels the menu, opens no page, and answers a selection made while loading', async () => {
+    const e = loadPlugin({ 'library.getTree': () => null }, { fixture: true });
+    e.NS.App.start();
+    // Arrives before the translation data is in.
+    e.emit('reader.selection_changed', { text: 'אלהים', currentBook: 'בראשית', currentBookId: 'בראשית', currentRef: 'פרק א', currentIndex: 0 });
+    e.emit('plugin.boot', { app: { runMode: 'background', platform: 'linux' } });
+    await new Promise((r) => setTimeout(r, 250));
+    const titles = e.calls.filter((c) => c.method === 'reader.updateContextMenuItem').map((c) => c.payload.patch.title);
+    eq(titles[0], 'Translating "אלהים"…');
+    eq(titles[titles.length - 1], 'God', 'relabelled without another selection');
+    assert(!e.calls.some((c) => c.method === 'reader.getCurrentRef' || c.method === 'reader.openBook'), 'no pages opened');
+  });
+  await test('one Hebrew word can translate to a phrase of several English words', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['בכפור אסור לאכול', 'צום בכפור חמור', 'עבודת בכפור במקדש', 'יום טוב היום', 'תרומה לכהן טמא', 'אין תרומה לזר'];
+    const e = [
+      'On the Day of Atonement it is forbidden to eat.',
+      'The fast of the Day of Atonement is strict.',
+      'The service of the Day of Atonement in the Temple.',
+      'A festival day today.',
+      'The heave-offering of an impure priest.',
+      'A stranger may not eat heave-offering.',
+    ];
+    const chunk = { units: [{ a: [1], h, e }] };
+    const at = (word, line) => WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: word }, {}), { line }).primary;
+    eq(at('בכפור', h[0]).label, 'Day of Atonement');
+    eq(at('תרומה', h[4]).label, 'heave-offering');
+  });
+  await test('the answer comes from the English of the reader’s own line', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    // The same word is rendered "land" on some lines and "earth" on others.
+    const h = [], e = [];
+    ['The land is wide', 'A good land indeed', 'Our land forever', 'That land flows', 'The earth trembles', 'All earth rejoices'].forEach((en, i) => {
+      h.push('הארץ הזאת אות' + 'אבגדהו'[i] + ' כאן');
+      e.push(en + '.');
+    });
+    for (let i = 0; i < 20; i++) { h.push('דבר אחר'); e.push('something else'); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    const info = WA.wordFromPayload({ selectedText: 'הארץ' }, {});
+    eq(WA.analyse({}, chunk, info, { line: h[4] }).primary.text, 'earth');
+    eq(WA.analyse({}, chunk, info, { line: h[0] }).primary.text, 'land');
+  });
+  await test('the menu reads the selected line from Otzaria', async () => {
+    const e = loadPlugin({
+      'reader.getSectionTextMap': () => ({ sourceText: 'ויאמר אלהים יהי אור ויהי אור' }),
+      'library.getTree': () => null,
+    }, { fixture: true });
+    await boot(e);
+    e.emit('reader.selection_changed', { text: 'אלהים', currentBook: 'בראשית', currentBookId: 'בראשית', currentRef: 'פרק א', currentIndex: 7 });
+    await new Promise((r) => setTimeout(r, 200));
+    const call = e.calls.find((c) => c.method === 'reader.getSectionTextMap' && c.payload.sectionIndex === 7);
+    assert(call, 'asked for the selected line');
+    eq(e.calls.filter((c) => c.method === 'reader.updateContextMenuItem').pop().payload.patch.title, 'God');
   });
   await test('a multi-word selection is treated as a phrase, not a word', async () => {
     const WA = viewEnv.NS.WordAnalysis;
@@ -890,7 +994,7 @@ async function main() {
     }, { fixture: true });
     await boot(e);
     e.emit('reader.context_menu_item_clicked', {
-      itemId: 'english-word-analysis',
+      itemId: 'english-word',
       selectedText: 'אלהים',
       currentRef: 'פרק א, פסוק ג',
       currentBook: 'בראשית',
@@ -901,7 +1005,7 @@ async function main() {
     const host = e.fixture.document.getElementById('render-host');
     const candidate = host.querySelectorAll('.word-candidate');
     eq(candidate.length, 1, 'a candidate rendering is shown');
-    eq(candidate[0].textContent, 'god');
+    eq(candidate[0].textContent, 'God');
     assert(host.textContent.indexOf('Word analysis') >= 0, 'word page header');
     assert(host.querySelectorAll('.word-passage').length >= 3, 'analysed passages are shown as evidence');
     assert(host.querySelectorAll('mark').length > 0, 'the word/rendering are marked in the passages');
@@ -915,9 +1019,9 @@ async function main() {
     });
     await new Promise((r) => setTimeout(r, 80));
     assert(host.textContent.indexOf('Word analysis') >= 0, 'reader movement leaves the word page alone');
-    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god');
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'God');
   });
-  await test('the word sub-menu shows one Translate entry for the selected word, only for translated books', async () => {
+  await test('the word menu item is labelled with the selected word’s English, only for translated books', async () => {
     const e = loadPlugin({
       'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),
       'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
@@ -950,21 +1054,20 @@ async function main() {
       id: 7,
     });
     await new Promise((r) => setTimeout(r, 300));
-    assert(updates().length >= 1, 'the sub-menu was updated for the selected word');
+    assert(updates().length >= 1, 'the item was updated for the selected word');
+    eq(updates()[0].payload.patch.title, 'Translating "אלהים"…', 'says so while preparing');
     const last = updates()[updates().length - 1];
-    eq(last.payload.id, 'english-word-submenu');
-    eq(last.payload.patch.title, 'Translate "אלהים"', 'the entry names the current word');
-    const children = last.payload.patch.children;
-    eq(children.length, 1, 'exactly one translation entry, no alternatives list');
-    eq(children[0].param.candidate, 'god', 'the rendering');
-    eq(children[0].param.word, 'אלהים');
-    eq(children[0].title, 'god');
+    eq(last.payload.id, 'english-word');
+    eq(last.payload.patch.title, 'God', 'the label is the English rendering itself');
+    const param = last.payload.patch.param;
+    eq(param.candidate, 'god');
+    eq(param.word, 'אלהים');
     eq(visibility()[visibility().length - 1], true, 'shown for a word in a translated book');
 
     // Clicking it opens the word page with that rendering, and no option buttons.
     e.emit('reader.context_menu_item_clicked', {
-      itemId: children[0].id,
-      param: children[0].param,
+      itemId: 'english-word',
+      param,
       selectedText: 'אלהים',
       currentRef: 'פרק א, פסוק א',
       currentBook: 'בראשית',
@@ -973,7 +1076,7 @@ async function main() {
     });
     await new Promise((r) => setTimeout(r, 120));
     const host = e.fixture.document.getElementById('render-host');
-    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god', 'the rendering is the answer');
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'God', 'the rendering is the answer');
     eq(host.querySelectorAll('.word-candidate-btn').length, 0, 'no alternative-rendering buttons');
 
     // A phrase selection hides the entry again.
@@ -1140,27 +1243,22 @@ async function main() {
     assert(marked.length > 0, 'the selected passage is marked');
     assert(marked.every((node) => node.dataset.index === '3'), 'and it is the passage the reader had selected');
   });
-  await test('the context menu offers Translate selected passage and a word submenu', () => {
+  await test('the context menu offers Translate selected passage and a word item', () => {
     const mf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'manifest.json'), 'utf8'));
     const items = mf.contributes.startup.contextMenuItems;
     eq(items.length, 2, 'two top-level context-menu items (the host allows at most two)');
     eq(items[0].id, 'english-translation', 'the original translate item is kept, first');
     eq(items[0].title, 'Translate selected passage');
     eq(items[0].param, 'selection');
-    eq(items[1].id, 'english-word-submenu');
-    eq(items[1].type, 'submenu');
-    eq(items[1].title, 'Translate word', 'static fallback title; the running plugin names the word');
-    deepEq(
-      items[1].when,
-      { storage: { key: 'wordMenu.visible', equals: true } },
-      'the word entry is hidden unless the plugin marks a translated word as current'
-    );
-    eq(items[1].children.length, 1, 'the submenu is declared with the static analyse child');
-    eq(items[1].children[0].id, 'english-word-analysis');
-    eq(items[1].children[0].openPlugin, true, 'the static child opens the plugin when it is not running');
-    eq(items[1].children[0].param, 'selection');
-    const titles = [items[0].title, items[1].title, items[1].children[0].title];
+    eq(items[1].id, 'english-word');
+    eq(items[1].type, 'item', 'one button whose label is the translation');
+    deepEq(items[1].when, { storage: { key: 'wordMenu.visible', equals: true } });
+    eq(items[1].openPlugin, true);
+    const titles = items.map((item) => item.title);
     assert(titles.every((t) => !/[א-ת]/.test(t)), 'context menu labels are English');
+    ['app.run_on_startup', 'app.background_keep_alive'].forEach((p) =>
+      assert(mf.permissions.indexOf(p) >= 0, p + ' lets the menu follow the selection while the page is closed'));
+    assert(mf.contributes.startup.activationEvents.indexOf('reader.selection_changed') >= 0);
     assert(
       mf.permissions.indexOf('events.subscribe:reader.selection_changed') >= 0,
       'selection changes are subscribed so the submenu can follow the selected word'
@@ -1798,6 +1896,8 @@ async function main() {
     eq(data.berurah.schema, 'siman');
     deepEq(data.berurah.sectionNames, ['Siman', 'Seif']);
     deepEq(data.berurah.units[0].e, ['Paragraph one.', 'Paragraph two.']);
+    // The Hebrew-only introduction must not shift the Hebrew off its English.
+    deepEq(data.berurah.units[0].h, ['הלכה אחת', 'הלכה שתיים']);
     eq(data.rambam.schema, 'halakha');
     deepEq(data.rambam.sectionNames, ['Chapter', 'Halakhah']);
   });

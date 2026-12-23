@@ -50,10 +50,12 @@ from scope import (  # noqa: E402
     schema_of_section_names,
 )
 from sefaria_text import (  # noqa: E402
+    content_nodes,
     flatten_text,
     flatten_text_with_paths,
     normalize_hebrew,
     rle_encode,
+    select_nodes,
 )
 
 PACK_FORMAT_VERSION = 1
@@ -357,9 +359,14 @@ def build_book(rel: str, abs_dir: str, stage: str, keep: set, want_fidelity: boo
     if os.path.exists(he_merged_path):
         try:
             he = _load_json(he_merged_path)
+            # The Hebrew nodes the English has (the Hebrew often adds introductions).
+            populated = {key for v in usable for key in content_nodes(v.get("text"))}
+            first = next((v.get("text") for v in usable if isinstance(v.get("text"), dict)), {})
+            keys = [key for key in first if key in populated]
+            keys += sorted(populated.difference(keys))
             he_rows = [
                 [(path, normalize_hebrew(text)) for path, text in row]
-                for row in flatten_text_with_paths(he.get("text"))
+                for row in flatten_text_with_paths(select_nodes(he.get("text"), keys))
             ]
             he_titles = [str(x[0]) for x in (he.get("versions") or []) if isinstance(x, list) and x]
         except Exception as exc:  # pragma: no cover

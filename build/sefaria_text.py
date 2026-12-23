@@ -48,7 +48,8 @@ def normalize_hebrew(text: str) -> str:
     if not text:
         return ""
     # Drop inline HTML first (Sefaria wraps the parasha opening in <big>, etc.).
-    out = strip_tags(text)
+    # A line break separates words (Shulchan Arukh's heading ends in one).
+    out = strip_tags(_BREAK_RE.sub(" ", text))
     out = _html.unescape(out)
     out = _HE_STRIP_RE.sub("", out)
     out = _PUNCT_TAIL_RE.sub("", out)
@@ -57,6 +58,7 @@ def normalize_hebrew(text: str) -> str:
 
 
 _TAG_RE = re.compile(r"<[^>]*>")
+_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
 
 def strip_tags(text: str) -> str:
@@ -199,6 +201,25 @@ def flatten_text(text) -> List[List[str]]:
     Mishnah Berurah's schema export) are unwrapped without discarding content.
     """
     return [[segment for _path, segment in row] for row in flatten_text_with_paths(text)]
+
+
+def content_nodes(text) -> List[str]:
+    """Keys of the named schema nodes that hold text (none for a plain array)."""
+    if not isinstance(text, dict):
+        return []
+    return [key for key, value in text.items() if _text_has_content(value)]
+
+
+def select_nodes(text, keys: List[str]):
+    """Narrow named-node ``text`` to ``keys``, shaped as ``_text_root`` would
+    shape a version holding exactly those nodes. Used to read the Hebrew from the
+    same nodes as the English: an extra Hebrew introduction must not shift every
+    row against its translation."""
+    if not isinstance(text, dict) or not keys:
+        return text
+    if len(keys) == 1:
+        return text.get(keys[0], [])
+    return [text.get(key, []) for key in keys]
 
 
 def flatten_text_with_paths(text) -> List[List[Tuple[Tuple[int, ...], str]]]:

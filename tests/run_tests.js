@@ -847,6 +847,30 @@ async function main() {
     eq(WA.passagesFor(occs, 'replied').length, 1);
     eq(WA.passagesFor(occs, 'said so').length, 1);
   });
+  await test('when no rendering reaches the gate, the most common meaning is the answer', async () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const he = 'היום הלך המלך אל הארמון';
+    const english = [
+      'Today the king went to the palace daily',
+      'This morning the king walked to the palace daily',
+      'At dawn the king ran to the hall daily',
+      'By noon the king came to the hall daily',
+      'In the evening the priest taught in the village daily',
+      'Later that day the sages taught in the academy daily',
+      'Meanwhile the elder rested under the fig tree',
+      'Afterwards the visitor returned from the market square',
+      'Soon afterwards the soldier guarded along the city wall',
+      'Not long after the merchant traded beside the river port',
+    ];
+    const chunk = {
+      units: english.map((en, i) => ({ a: [i + 1], e: [en], p: [[1, 0]], al: 1, h: [he] })),
+    };
+    const result = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'מלך' }, {}), {});
+    eq(result.totalOccurrences, 10);
+    eq(result.candidates.length, 0, 'no rendering reaches the gates');
+    eq(result.primary && result.primary.text, 'king', 'the most common meaning stands in');
+    eq(result.mode, 'analysed');
+  });
   await test('a multi-word selection is treated as a phrase, not a word', async () => {
     const WA = viewEnv.NS.WordAnalysis;
     const got = WA.wordFromPayload({ selectedText: 'ויאמר אלהים יהי אור' }, {});
@@ -893,7 +917,7 @@ async function main() {
     assert(host.textContent.indexOf('Word analysis') >= 0, 'reader movement leaves the word page alone');
     eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god');
   });
-  await test('the word submenu lists candidate renderings for the selected word, most common first', async () => {
+  await test('the word sub-menu shows one Translate entry for the selected word, only for translated books', async () => {
     const e = loadPlugin({
       'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),
       'reader.getSectionTextMap': () => ({ __error: true, code: 'error.unsupported' }),
@@ -902,8 +926,18 @@ async function main() {
       'reader.openBook': () => true,
       'library.getTree': () => null,
       'storage.get': () => null,
+      'storage.set': () => true,
     }, { fixture: true });
     await boot(e);
+    const updates = () => e.calls.filter((c) => c.method === 'reader.updateContextMenuItem');
+    const visibility = () =>
+      e.calls
+        .filter((c) => c.method === 'storage.set' && c.payload && c.payload.key === 'wordMenu.visible')
+        .map((c) => c.payload.value);
+
+    // No selection yet: the entry stays hidden.
+    assert(visibility().indexOf(true) < 0, 'hidden before any word is selected');
+
     e.emit('reader.selection_changed', {
       text: 'אלהים',
       renderedSelectedText: 'אלהים',
@@ -915,23 +949,19 @@ async function main() {
       sectionIndex: 0,
       id: 7,
     });
-    await new Promise((r) => setTimeout(r, 450));
-    const updates = () => e.calls.filter((c) => c.method === 'reader.updateContextMenuItem');
-    assert(updates().length >= 1, 'the submenu was updated for the selection');
+    await new Promise((r) => setTimeout(r, 300));
+    assert(updates().length >= 1, 'the sub-menu was updated for the selected word');
     const last = updates()[updates().length - 1];
     eq(last.payload.id, 'english-word-submenu');
-    assert(last.payload.patch.title.indexOf('אלהים') >= 0, 'submenu title names the word: ' + last.payload.patch.title);
+    eq(last.payload.patch.title, 'Translate "אלהים"', 'the entry names the current word');
     const children = last.payload.patch.children;
-    assert(children.length >= 2, 'candidates plus the analyse entry');
-    eq(children[children.length - 1].id, 'english-word-analysis', 'analyse entry stays last');
-    eq(children[0].param.candidate, 'god', 'the dominant rendering leads the list');
+    eq(children.length, 1, 'exactly one translation entry, no alternatives list');
+    eq(children[0].param.candidate, 'god', 'the rendering');
     eq(children[0].param.word, 'אלהים');
-    assert(
-      children.slice(0, -1).every((c) => c.param && typeof c.param.candidate === 'string' && c.param.candidate.length > 0),
-      'every candidate entry carries its rendering'
-    );
+    eq(children[0].title, 'god');
+    eq(visibility()[visibility().length - 1], true, 'shown for a word in a translated book');
 
-    // Clicking a candidate opens the word page with that rendering preselected.
+    // Clicking it opens the word page with that rendering, and no option buttons.
     e.emit('reader.context_menu_item_clicked', {
       itemId: children[0].id,
       param: children[0].param,
@@ -943,10 +973,10 @@ async function main() {
     });
     await new Promise((r) => setTimeout(r, 120));
     const host = e.fixture.document.getElementById('render-host');
-    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god', 'the clicked rendering is the answer');
-    assert(host.querySelectorAll('.word-candidate-btn').length >= 1, 'candidate buttons are offered on the page');
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'god', 'the rendering is the answer');
+    eq(host.querySelectorAll('.word-candidate-btn').length, 0, 'no alternative-rendering buttons');
 
-    // A multi-word selection offers no word candidates.
+    // A phrase selection hides the entry again.
     e.emit('reader.selection_changed', {
       text: 'בראשית ברא',
       renderedSelectedText: 'בראשית ברא',
@@ -956,10 +986,21 @@ async function main() {
       currentIndex: 0,
       id: 7,
     });
-    await new Promise((r) => setTimeout(r, 450));
-    const reset = updates()[updates().length - 1];
-    eq(reset.payload.patch.children.length, 1, 'phrase selections reset the submenu to the static entry');
-    eq(reset.payload.patch.children[0].id, 'english-word-analysis');
+    await new Promise((r) => setTimeout(r, 150));
+    eq(visibility()[visibility().length - 1], false, 'hidden for a phrase selection');
+
+    // A word in a book with no translation in the pack hides it too.
+    e.emit('reader.selection_changed', {
+      text: 'אלהים',
+      renderedSelectedText: 'אלהים',
+      currentBook: 'ספר שאינו בחבילה',
+      currentBookId: 'ספר שאינו בחבילה',
+      currentRef: 'פרק א, פסוק א',
+      currentIndex: 0,
+      id: 99,
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    eq(visibility()[visibility().length - 1], false, 'hidden when the book has no translation here');
   });
   await test('a Talmud selection opens the Talmud, not the Mishnah tractate of the same name', async () => {
     const tree = {
@@ -1108,6 +1149,12 @@ async function main() {
     eq(items[0].param, 'selection');
     eq(items[1].id, 'english-word-submenu');
     eq(items[1].type, 'submenu');
+    eq(items[1].title, 'Translate word', 'static fallback title; the running plugin names the word');
+    deepEq(
+      items[1].when,
+      { storage: { key: 'wordMenu.visible', equals: true } },
+      'the word entry is hidden unless the plugin marks a translated word as current'
+    );
     eq(items[1].children.length, 1, 'the submenu is declared with the static analyse child');
     eq(items[1].children[0].id, 'english-word-analysis');
     eq(items[1].children[0].openPlugin, true, 'the static child opens the plugin when it is not running');

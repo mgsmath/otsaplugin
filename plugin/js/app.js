@@ -19,11 +19,11 @@
   var Ref = NS.Ref;
   var App = (NS.App = {});
 
-  // Context-menu item ids declared in manifest.json. The word submenu is
-  // declared there with a single static child (MENU_WORD_ID); while this
-  // plugin is running, its children are replaced with the selected word's
-  // candidate renderings (ids MENU_WORD_CAND_PREFIX + index), most common
-  // first, computed from the current selection.
+  // Context-menu item ids declared in manifest.json. The word sub-menu is
+  // declared there gated on a storage flag and with a single static child
+  // (MENU_WORD_ID) as a pre-computation fallback; while this plugin runs,
+  // its title and single child are replaced with the current word's one
+  // rendering, and the entry is hidden whenever there is nothing to show.
   var MENU_TRANSLATE_ID = 'english-translation';
   var MENU_WORD_ID = 'english-word-analysis';
   var MENU_WORD_SUBMENU_ID = 'english-word-submenu';
@@ -73,6 +73,7 @@
         .then(function (manifest) {
           state.manifest = manifest;
           NS.setPackInfo(manifest);
+          initWordMenu();
           // Pages opened before the data arrived are loaded now; with none, show
           // the reader's location.
           return reloadPages().then(function () {
@@ -126,10 +127,10 @@
       showInPage(ensureActivePage('reader'), req);
     });
 
-    // Keep the word submenu's entries in step with the selection: each
-    // single-word selection gets its candidate renderings, most common
-    // first. Debounced inside refreshWordMenu; the host throttles the
-    // event itself while a selection is dragged.
+    // Keep the word sub-menu in step with the selection: it is recomputed
+    // for every selection event (the host throttles drags itself), and only
+    // shown while the selection is a single word in a book that has an
+    // English translation in the pack.
     window.Otzaria.on('reader.selection_changed', function (payload) {
       onSelectionChangedForMenu(payload || {});
     });
@@ -730,76 +731,100 @@
     return focused;
   }
 
-  // ---- word submenu (native sub-menu of candidate renderings) ---------------
+  // ---- word submenu (Translate "<word>" → its one rendering) ----------------
   //
-  // The manifest declares the submenu with one static child, "Analyse word
-  // in English…", so the entry works even before this plugin instance runs.
-  // While it runs, each single-word selection replaces the children with
-  // that word's candidate renderings in the current book — most common
-  // first, phrases included, every entry on multiple hits — followed by the
-  // static child. Clicking a candidate opens the word page with that
-  // rendering preselected; the click handler re-validates the candidate
-  // against the word actually selected, so stale entries degrade to a
-  // plain analysis instead of a wrong answer.
+  // One native sub-menu item: "Translate \"<current word>\"". Hovering/clicking
+  // it opens a sub-menu whose single entry is the word's rendering in the
+  // current book (or, when no rendering recurs, an entry opening the
+  // containing phrase). There is deliberately no list of alternatives.
+  //
+  // The item is shown only while it stands for something real: the manifest
+  // declares it with a storage-backed `when` (wordMenu.visible), and this
+  // code flips that key only after resolving the selection to a book that
+  // actually has English in the pack and computing the rendering for the
+  // word now selected. Hidden otherwise — no book, no translation for the
+  // book, a phrase selection, or nothing selected.
+  //
+  // Freshness: refresh runs synchronously on every selection event (the host
+  // already throttles drags), with a per-word result cache, so the entry the
+  // user sees is for the word they just selected — not the previous one. The
+  // click handler additionally re-validates the rendering's word against the
+  // click payload's selection before trusting it.
 
-  var wordMenuState = { timer: null, seq: 0, sent: '' };
+  var WORD_MENU_VISIBLE_KEY = 'wordMenu.visible';
+  var wordMenuState = { seq: 0, sent: '', visible: null, cache: {} };
 
-  function wordAnalyseChild() {
-    return {
-      id: MENU_WORD_ID,
-      type: 'item',
-      title: NS.t('נתח את המילה באנגלית'),
-      icon: MENU_ICON,
-      openPlugin: true,
-      param: 'selection',
-    };
+  function setWordMenuTitle(title) {
+    return NS.t('תרגם') + ' "' + title + '"';
   }
 
-  function setWordMenu(title, children) {
-    var patch = { title: title, children: children };
-    var sig = JSON.stringify(patch);
-    if (sig === wordMenuState.sent) return;
-    wordMenuState.sent = sig;
+  function setWordMenuVisible(visible) {
+    if (wordMenuState.visible === visible) return;
+    wordMenuState.visible = visible;
     window.Otzaria
-      .call('reader.updateContextMenuItem', { id: MENU_WORD_SUBMENU_ID, patch: patch })
+      .call('storage.set', { key: WORD_MENU_VISIBLE_KEY, value: visible })
       ['catch'](function (err) {
-        // Hosts without dynamic items keep the static child only.
-        NS.log('word submenu update failed', err && err.code);
-        wordMenuState.sent = '';
+        NS.log('word menu visibility failed', err && err.code);
+        wordMenuState.visible = null;
       });
   }
 
-  function resetWordMenu() {
-    setWordMenu(NS.t('אנגלית עבור'), [wordAnalyseChild()]);
+  function hideWordMenu() {
+    wordMenuState.sent = '';
+    setWordMenuVisible(false);
+  }
+
+  function applyWordMenu(title, children) {
+    var patch = { title: title, children: children };
+    var sig = JSON.stringify(patch);
+    if (sig !== wordMenuState.sent) {
+      wordMenuState.sent = sig;
+      window.Otzaria
+        .call('reader.updateContextMenuItem', {
+          id: MENU_WORD_SUBMENU_ID,
+          patch: patch,
+        })
+        ['catch'](function (err) {
+          // Hosts without dynamic items keep the static child only.
+          NS.log('word submenu update failed', err && err.code);
+          wordMenuState.sent = '';
+        });
+    }
+    setWordMenuVisible(true);
+  }
+
+  function chunkHasEnglish(chunk) {
+    if (!chunk || !chunk.units) return false;
+    for (var u = 0; u < chunk.units.length; u++) {
+      var e = chunk.units[u].e || [];
+      for (var i = 0; i < e.length; i++) {
+        if (NS.safeText(e[i] || '').trim()) return true;
+      }
+    }
+    return false;
   }
 
   function onSelectionChangedForMenu(payload) {
-    var seq = ++wordMenuState.seq;
-    if (wordMenuState.timer) clearTimeout(wordMenuState.timer);
-    wordMenuState.timer = setTimeout(function () {
-      refreshWordMenu(payload || {}, seq);
-    }, 200);
+    refreshWordMenu(payload || {}, ++wordMenuState.seq);
   }
 
+  /** Recompute the word sub-menu for the selection in `payload`, now. */
   function refreshWordMenu(payload, seq) {
     if (!NS.WordAnalysis || !state.manifest) {
-      resetWordMenu();
+      hideWordMenu();
       return;
     }
     var text =
       payload.text || payload.renderedSelectedText || payload.selectedText || payload.selection || '';
     if (text && typeof text === 'object') text = text.text || text.selectedText || '';
-    var wordInfo = NS.WordAnalysis.wordFromPayload(
-      { selectedText: String(text || '') },
-      {}
-    );
+    var wordInfo = NS.WordAnalysis.wordFromPayload({ selectedText: String(text || '') }, {});
     if (!wordInfo.word) {
-      resetWordMenu();
+      hideWordMenu();
       return;
     }
     var req = readerLocation(payload);
     if (!req.bookTitle && !req.bookId && !req.bookUid && req.dbId === null) {
-      resetWordMenu();
+      hideWordMenu();
       return;
     }
     App.treeHintFor(req.bookTitle, req.bookUid || req.dbId || req.bookId)
@@ -807,33 +832,71 @@
         if (seq !== wordMenuState.seq) return null;
         var resolved = App.resolveWork(req.bookTitle, hint);
         if (resolved.error || resolved.ambiguous) {
-          resetWordMenu();
+          hideWordMenu();
+          return null;
+        }
+        var cacheKey = resolved.work + '|' + wordInfo.word;
+        var hit = wordMenuState.cache[cacheKey];
+        if (hit) {
+          applyWordMenu(hit.title, hit.children);
           return null;
         }
         var book = state.manifest.books[resolved.work];
         return NS.Data.book(book.chunk).then(function (chunk) {
           if (seq !== wordMenuState.seq) return;
+          if (!chunkHasEnglish(chunk)) {
+            hideWordMenu();
+            return;
+          }
           var result = NS.WordAnalysis.analyse(book, chunk, wordInfo, {});
-          var children = [];
-          (result.listing || []).forEach(function (c, i) {
-            children.push({
-              id: MENU_WORD_CAND_PREFIX + i,
-              type: 'item',
-              title: c.text,
-              icon: MENU_ICON,
-              openPlugin: true,
-              param: { word: wordInfo.word, candidate: c.text },
-            });
-          });
-          children.push(wordAnalyseChild());
-          setWordMenu(
-            NS.t('אנגלית עבור') + ' ' + (wordInfo.display || wordInfo.word),
-            children
-          );
+          var title = setWordMenuTitle(wordInfo.display || wordInfo.word);
+          var children;
+          if (result.primary) {
+            children = [
+              {
+                id: MENU_WORD_CAND_PREFIX + '0',
+                type: 'item',
+                title: result.primary.text,
+                icon: MENU_ICON,
+                openPlugin: true,
+                param: { word: wordInfo.word, candidate: result.primary.text },
+              },
+            ];
+          } else {
+            children = [
+              {
+                id: MENU_WORD_ID,
+                type: 'item',
+                title: NS.t('הצג את הקטע המכיל מילה זו'),
+                icon: MENU_ICON,
+                openPlugin: true,
+                param: { word: wordInfo.word },
+              },
+            ];
+          }
+          wordMenuState.cache[cacheKey] = { title: title, children: children };
+          applyWordMenu(title, children);
         });
       })
       ['catch'](function (err) {
         NS.log('word submenu refresh failed', err && err.code);
+      });
+  }
+
+  /** Once the data is in, hide the entry, then adopt the reader's current selection if any. */
+  function initWordMenu() {
+    hideWordMenu();
+    if (!window.Otzaria || typeof window.Otzaria.call !== 'function') return;
+    window.Otzaria
+      .call('reader.getSelection')
+      .then(function (res) {
+        var data = NS.unwrap(res, 'reader.getSelection');
+        if (data && (data.text || data.selectedText)) {
+          refreshWordMenu(data, ++wordMenuState.seq);
+        }
+      })
+      ['catch'](function () {
+        // No selection to adopt; the entry stays hidden until one is made.
       });
   }
 
@@ -862,7 +925,6 @@
     // it only when it was computed for the word actually selected (the
     // submenu entries can be stale if the selection moved on since).
     page.wordSelectedCandidate = null;
-    page._wordSelected = null;
     var param = payload && payload.param;
     if (
       param &&

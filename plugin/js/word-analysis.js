@@ -445,6 +445,7 @@
       candidates: [],
       listing: [],
       selectedCandidate: null,
+      primary: null,
       occurrences: [],
       analysed: [],
       totalOccurrences: 0,
@@ -472,7 +473,14 @@
           }
         }
       }
-      if (result.candidates.length || result.selectedCandidate) {
+      // The single rendering to present: the user's submenu pick when valid,
+      // else the top of the deduped listing (which prefers a phrase rendering
+      // over its constituent words), else the gated leader. When nothing
+      // reaches the half-of-passages gate, the listing's most common meaning
+      // is the fallback answer rather than no answer at all.
+      result.primary =
+        result.selectedCandidate || result.listing[0] || result.candidates[0] || null;
+      if (result.primary) {
         result.mode = 'analysed';
         return result;
       }
@@ -634,18 +642,13 @@
     }
     wrap.appendChild(head);
 
-    // The rendering the user picked (submenu entry or a button below), if any.
-    var listing = result.listing || [];
-    var selectedText = page._wordSelected ||
-      (result.selectedCandidate && result.selectedCandidate.text) || null;
-    var selectedEntry = null;
-    listing.forEach(function (c) {
-      if (c.text === selectedText) selectedEntry = c;
-    });
-    if (!selectedEntry) selectedText = null;
-    var primary = selectedEntry || result.candidates[0] || null;
+    // The one rendering this page presents (see WA.analyse): the submenu
+    // pick when valid, else the most common meaning. No alternatives list —
+    // the passages below show the evidence for this rendering.
+    var primary =
+      result.primary || result.selectedCandidate || result.candidates[0] || null;
 
-    if (primary && (result.mode === 'analysed' || selectedText)) {
+    if (primary && result.mode === 'analysed') {
       var answer = el('div', 'word-answer');
       answer.appendChild(el('div', 'word-answer-label', NS.t('תרגום המילה באנגלית')));
       answer.appendChild(el('div', 'word-candidate', primary.text));
@@ -687,58 +690,24 @@
       wrap.appendChild(note);
     }
 
-    // Every plausible rendering, most common first. Picking one filters the
-    // passages below to those that use that rendering; picking it again
-    // clears the filter. Each entry cleared the multiple-hits listing rules.
-    if (listing.length) {
-      var candHead = el('h3', 'word-section', NS.t('אפשרויות נוספות'));
-      wrap.appendChild(candHead);
-      var candRow = el('div', 'word-candidates');
-      listing.forEach(function (c) {
-        var isActive =
-          c.text === selectedText || (!selectedText && primary && c.text === primary.text);
-        var btn = el(
-          'button',
-          'word-candidate-btn' + (isActive ? ' active' : ''),
-          c.text + ' · ' + c.count + '/' + result.analysed.length
-        );
-        btn.type = 'button';
-        btn.addEventListener('click', function () {
-          page._wordSelected = c.text === selectedText ? null : c.text;
-          WA.renderPage(page, result, book);
-        });
-        candRow.appendChild(btn);
-      });
-      wrap.appendChild(candRow);
-    }
-
-    var shown = selectedText
-      ? WA.passagesFor(result.analysed, selectedText)
-      : result.mode === 'analysed'
-        ? result.analysed
-        : [];
-    var highlight = selectedText
-      ? [{ text: selectedText }]
-      : result.candidates;
-    if (result.phraseSegment && !selectedText) {
+    // Passages that use the presented rendering, with that rendering marked
+    // in their English (and the Hebrew word marked in theirs). When there is
+    // no rendering, the containing phrase below is the evidence instead.
+    var shown = primary ? WA.passagesFor(result.analysed, primary.text) : [];
+    var highlight = primary ? [primary] : result.candidates;
+    if (result.phraseSegment && !primary) {
       var phraseHead = el('h3', 'word-section', NS.t('הקטע'));
       wrap.appendChild(phraseHead);
       wrap.appendChild(
         passageBlock(book, result.phraseSegment, result.word, result.candidates)
       );
-    } else if (!selectedText && (result.multiWord || result.mode !== 'analysed')) {
+    } else if (!primary && (result.multiWord || result.mode !== 'analysed')) {
       var missing = el('p', 'word-note', NS.t('לא נמצא הקטע המכיל מילה זו בחבילה'));
       wrap.appendChild(missing);
     }
 
     if (shown.length) {
-      wrap.appendChild(
-        el(
-          'h3',
-          'word-section',
-          selectedText ? NS.t('קטעים עם תרגום זה') : NS.t('מופעים שנותחו')
-        )
-      );
+      wrap.appendChild(el('h3', 'word-section', NS.t('קטעים עם תרגום זה')));
       var list = el('div', 'word-occurrences');
       var limit = Math.min(shown.length, WA.MAX_EXAMPLES);
       for (var i = 0; i < limit; i++) {

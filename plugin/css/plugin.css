@@ -621,32 +621,6 @@ select {
   margin-top: 4px;
 }
 
-.word-candidates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.word-candidate-btn {
-  font-family: var(--font-ui);
-  font-size: 0.875rem;
-  color: var(--color-on-surface);
-  background: var(--color-surface-container-low);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-md);
-  padding: 6px 12px;
-  cursor: pointer;
-  direction: ltr;
-}
-
-.word-candidate-btn.active {
-  background: var(--color-primary-container);
-  color: var(--color-on-primary-container);
-  border-color: var(--color-primary);
-  font-weight: 600;
-}
-
 .word-note {
   font-family: var(--font-ui);
   font-size: 0.875rem;

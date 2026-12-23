@@ -68,7 +68,6 @@
       'The reader beside the plugin shows another text, so this page opened without a reader.',
     'לא ניתן לפתוח את הספר לצד התרגום.': 'This text could not be opened beside the English page.',
     'אין תרגום אנגלי זמין לשורה זו': 'No English translation is available for this line.',
-    'אפשרויות נוספות': 'Other renderings',
     'הבחירה מכילה כמה מילים, ולכן מוצג הקטע כולו':
       'The selection contains several words, so the passage is shown instead.',
     'המילה מופיעה רק': 'This word occurs only',
@@ -77,7 +76,6 @@
     'לא נמצא הקטע המכיל מילה זו בחבילה':
       'The passage containing this word was not found in the library.',
     'מהקטעים שנותחו מכילים אותו': 'of the analysed passages contain it',
-    'מופעים שנותחו': 'Analysed occurrences',
     'מוצג הקטע שבו היא מופיעה': 'so the passage containing it is shown instead.',
     'מילה זו לא נמצאה בחבילה': 'This word was not found in the library.',
     'מחפש את המילה בכל הספר…': 'Searching this text for the word…',
@@ -91,8 +89,8 @@
     'קטעים בספר זה מכילים מילה זו': 'passages in this text contain this word',
     'קטעים נותחו': 'passages analysed',
     'תרגום המילה באנגלית': 'This word in English',
-    'אנגלית עבור': 'English for',
-    'נתח את המילה באנגלית': 'Analyse word in English…',
+    'תרגם': 'Translate',
+    'הצג את הקטע המכיל מילה זו': 'Show the containing passage',
     'קטעים עם תרגום זה': 'Passages with this rendering',
   };
 })();

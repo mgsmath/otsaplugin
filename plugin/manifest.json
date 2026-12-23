@@ -44,8 +44,14 @@
         {
           "id": "english-word-submenu",
           "type": "submenu",
-          "title": "English for this word",
+          "title": "Translate word",
           "icon": "fluent:translate_24_regular",
+          "when": {
+            "storage": {
+              "key": "wordMenu.visible",
+              "equals": true
+            }
+          },
           "children": [
             {
               "id": "english-word-analysis",

@@ -1,28 +1,21 @@
-/* otsaplugin — right-click word analysis.
+/* otsaplugin — right-click word translation.
  *
- * The reader's other context-menu action shows a whole passage. This one
- * answers a narrower question: what is THIS word rendered as in the English
- * translation packed here?
+ * Answers one question: what is THIS word rendered as in the English
+ * translation packed here, judged from the text itself?
  *
  * The source is segmented by line, so a line's English is a whole phrase and
- * the word's share of it is not marked. The isolation is statistical across
- * the book: find every segment (in the current text) whose Hebrew contains
- * the word, then look for English words that recur across those segments.
- * The word's own rendering is the one that keeps coming back in passage after
- * passage while the surrounding vocabulary changes; function words are
- * excluded because they recur everywhere regardless of the Hebrew word.
- * Occurrences are spread across the whole text (a stride sample when there
- * are very many) so later contexts count too.
+ * the word's share of it is not marked. The rendering is isolated
+ * statistically: an English word qualifies when it keeps turning up in the
+ * segments that contain the Hebrew word AND is much rarer elsewhere in the
+ * book (so "said" or "one" do not win just by being everywhere). When the
+ * reader's chapter or daf contains the word, the rendering must also appear
+ * there.
  *
- * When there are too few occurrences, or no English word recurs in at least
- * half of the analysed passages, the feature does not guess: it falls back
- * to showing the passage the word sits in, exactly as the phrase-level
- * translation would.
+ * Two passes: the selected form as written; then, only if that finds nothing,
+ * again allowing for common Hebrew and Aramaic prefixes and suffixes. If both
+ * fail the feature does not guess: it offers the passage translation instead.
  *
- * Everything here is computed from the loaded pack chunk, offline. The pack
- * must carry per-segment Hebrew (`unit.h`) for the search to work; older
- * packs that only ship Hebrew for aligned units simply yield fewer
- * occurrences, and the phrase fallback takes over.
+ * Everything is computed from the loaded pack chunk, offline.
  */
 (function () {
   'use strict';
@@ -32,8 +25,12 @@
 
   // Fewer Hebrew occurrences than this cannot support an isolation claim.
   WA.MIN_OCCURRENCES = 3;
-  // Ceiling on passages fed to the analysis (spread across the whole text).
-  WA.MAX_ANALISED = 40;
+  // Ceiling on passages fed to the analysis: the nearest to the reader's line
+  // first, working outwards (spread across the book when there is no line).
+  WA.MAX_ANALISED = 60;
+  // A form used fewer times than this also draws on its prefixed and suffixed
+  // forms (קשת on הקשת, קשתי).
+  WA.ENOUGH_OCCURRENCES = 8;
   // Ceiling on example passages drawn on the page.
   WA.MAX_EXAMPLES = 12;
   // A rendering sits at roughly the same relative position in its English
@@ -42,8 +39,11 @@
   // passages, not the word's rendering, so neither the gated answer nor the
   // candidate list may claim them.
   WA.MAX_DISTANCE = 0.3;
-  // Ceiling on renderings listed as alternatives (page buttons, word submenu).
+  // Ceiling on renderings kept as alternatives.
   WA.MAX_LISTED = 8;
+  // Minimum association (Dice coefficient, 0..1) between the Hebrew word and an
+  // English word across the book's segments before it may be claimed.
+  WA.MIN_ASSOCIATION = 0.12;
 
   // English function words recur in nearly every passage no matter what the
   // Hebrew word is, so they can never be evidence for a rendering. Content
@@ -54,11 +54,21 @@
     'the a an and or of to in on for with by at from as is are was were be been being ' +
     'it its this that these those he she they we you i his her their our your my him them us me ' +
     'not if but than then when while which who whom whose what where into over under upon per ' +
-    'so even thus hence do does did have has had himself herself itself themselves'
+    'so even thus hence do does did have has had himself herself itself themselves ' +
+    'shall will would thou thee thy'
   )
     .split(' ')
     .forEach(function (w) {
       STOPWORDS[w] = 1;
+    });
+
+  // Words that turn up beside anything. Each can still be a real rendering
+  // (אחד "one", עד "until"), so they are only ranked down.
+  var WEAK = {};
+  'until there one also nevertheless however because since only etc after before may can'
+    .split(' ')
+    .forEach(function (w) {
+      WEAK[w] = 1;
     });
 
   function el(tag, cls, text) {
@@ -106,95 +116,200 @@
 
   // ---- Hebrew token matching ------------------------------------------------
 
-  var PREFIX_LETTERS = 'וכלבמשה';
+  // One-letter Hebrew and Aramaic prefixes (and / the / in / as / to / from /
+  // that / of), plus the Aramaic participle marker קא.
+  var PREFIXES = ['קא', 'ו', 'ה', 'ב', 'כ', 'ל', 'מ', 'ש', 'ד', 'א'];
+  // Plural, possessive, construct and Aramaic emphatic endings. Written with
+  // medial letters: final forms are folded before comparing.
+  var SUFFIXES = [
+    'ותיהמ', 'ותיהנ', 'ותיכמ', 'ותינו', 'ותיה', 'ותיו', 'ותיכ', 'ייהו', 'ינהו', 'יהונ', 'יכונ', 'יהמ', 'יהנ', 'יכמ', 'יכנ', 'ותי', 'יהו',
+    'ימ', 'ינ', 'ות', 'יה', 'יו', 'יכ', 'נו', 'המ', 'הנ', 'כמ', 'כנ', 'הונ', 'כונ', 'תא', 'תי', 'תמ', 'תנ',
+    'ה', 'ו', 'י', 'כ', 'מ', 'נ', 'א',
+  ];
+  var FINALS = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 
-  /** Strip up to two common one-letter Hebrew prefixes (ו/ב/ל/מ/כ/ש/ה). */
-  function stripPrefixes(token) {
-    var t = String(token || '');
-    var stripped = 0;
-    while (t.length > 2 && stripped < 2 && PREFIX_LETTERS.indexOf(t.charAt(0)) >= 0) {
-      t = t.slice(1);
-      stripped++;
-    }
-    return t;
+  function foldFinals(word) {
+    return String(word || '').replace(/[ךםןףץ]/g, function (c) {
+      return FINALS[c];
+    });
   }
-  WA.stripPrefixes = stripPrefixes;
+
+  var variantCache = {};
+
+  /**
+   * Every plausible stem of a token, mapped to how many affixes were removed
+   * to reach it (0 = the token itself). At most two prefixes and one suffix;
+   * a stem keeps at least two letters.
+   */
+  function variants(token) {
+    var key = 'k' + token;
+    if (variantCache[key]) return variantCache[key];
+    var out = {};
+    function offer(stem, cost) {
+      if (stem.length < 2) return false;
+      if (out[stem] === undefined || cost < out[stem]) out[stem] = cost;
+      return true;
+    }
+    var front = [[foldFinals(token), 0]];
+    for (var depth = 0; depth < 2; depth++) {
+      var next = [];
+      for (var f = 0; f < front.length; f++) {
+        for (var p = 0; p < PREFIXES.length; p++) {
+          var pre = PREFIXES[p];
+          var t = front[f][0];
+          if (front[f][1] === depth && t.indexOf(pre) === 0 && t.length - pre.length >= 2) {
+            next.push([t.slice(pre.length), depth + 1]);
+          }
+        }
+      }
+      front = front.concat(next);
+    }
+    front.forEach(function (entry) {
+      var stem = entry[0];
+      offer(stem, entry[1]);
+      // A lone final ת is only ever the construct of ה (תפלת → תפלה); simply
+      // dropping it would turn קרית into קרי.
+      if (stem.length > 2 && stem.slice(-1) === 'ת') offer(stem.slice(0, -1) + 'ה', entry[1] + 1);
+      SUFFIXES.forEach(function (suf) {
+        if (stem.length - suf.length < 2 || stem.slice(-suf.length) !== suf) return;
+        var bare = stem.slice(0, -suf.length);
+        var cost = entry[1] + 1;
+        offer(bare, cost);
+        // Construct ת stands for a final ה (תפלתו → תפלה), and so does a
+        // dropped ending (מצות → מצוה).
+        if (bare.length > 2 && bare.slice(-1) === 'ת') offer(bare.slice(0, -1) + 'ה', cost + 1);
+        if (suf === 'ימ' || suf === 'ות' || suf === 'ינ') offer(bare + 'ה', cost + 1);
+      });
+    });
+    variantCache[key] = out;
+    return out;
+  }
+  WA.variants = variants;
+
+  /** Stems reachable by removing prefixes only. */
+  function prefixVariants(token) {
+    var out = {};
+    var all = variants(token);
+    var folded = foldFinals(token);
+    for (var stem in all) {
+      if (folded.slice(-stem.length) === stem) out[stem] = all[stem];
+    }
+    return out;
+  }
+
+  /** True when `token` is `word`, at most with prefixes in front of it. */
+  function isPrefixed(token, word) {
+    return prefixVariants(token)[foldFinals(word)] !== undefined;
+  }
+
+  /**
+   * Affixes that must be removed for two forms to share a stem, or -1.
+   * With `keepEnding`, nothing is cut from the end of `a`.
+   */
+  function affixCost(a, b, keepEnding) {
+    if (a === b) return 0;
+    var va = keepEnding ? prefixVariants(a) : variants(a);
+    var vb = variants(b);
+    var best = -1;
+    for (var stem in va) {
+      if (vb[stem] === undefined) continue;
+      var cost = va[stem] + vb[stem];
+      if (best < 0 || cost < best) best = cost;
+    }
+    return best;
+  }
+  WA.affixCost = affixCost;
 
   function segmentEnglish(unit, i) {
     if (!unit.e || !NS.safeText(unit.e[i] || '').trim()) return '';
     return unit.e[i];
   }
 
+  /** Hebrew tokens per segment, and the distinct tokens (cached on the chunk). */
+  function hebrewIndex(chunk) {
+    if (chunk._hebrew) return chunk._hebrew;
+    var distinct = {};
+    var units = chunk.units.map(function (unit) {
+      return (unit.h || []).map(function (hebrew) {
+        var tokens = NS.hebrewTokens(hebrew);
+        for (var t = 0; t < tokens.length; t++) distinct['k' + tokens[t]] = tokens[t];
+        return tokens;
+      });
+    });
+    var index = {
+      units: units,
+      distinct: Object.keys(distinct).map(function (key) {
+        return distinct[key];
+      }),
+    };
+    Object.defineProperty(chunk, '_hebrew', { value: index, configurable: true });
+    return index;
+  }
+
   /**
-   * Every segment of the chunk whose Hebrew contains the word.
+   * Segments of the chunk whose Hebrew contains the word, in book order, as
+   * `{unit, segIndex, hebrew, english, tokenIndex, token, cost}`.
    *
-   * Matching is tiered because the reader's text and the pack's Hebrew are
-   * different editions of the same words: exact token first, then tokens
-   * equal once common prefixes are stripped, then substring. A looser tier
-   * is only consulted when the exact tier found too few occurrences to
-   * analyse, so edition differences degrade gracefully instead of matching
-   * the wrong word. Returns occurrences in book order; each is
-   * `{unit, segIndex, hebrew, english, tokenIndex, tier}`.
+   * Without `affixes` only the exact form counts. With it, forms that share a
+   * stem once prefixes/suffixes are removed count too, closest first: looser
+   * forms are admitted only while there are too few occurrences to analyse,
+   * so השמים finds שמים without also dragging in מים.
    */
-  WA.findOccurrences = function (chunk, word) {
-    var exact = [];
-    var loose = [];
-    var substring = [];
-    if (!chunk || !chunk.units || !word) return exact;
-    var bare = stripPrefixes(word);
+  WA.findOccurrences = function (chunk, word, affixes, want) {
+    var found = [];
+    if (!chunk || !chunk.units || !word) return found;
+    var costs = {};
+    var index = hebrewIndex(chunk);
+    // When the text has the whole word behind a prefix (המלכה for מלכה), its
+    // ending belongs to the word: don't cut it and drift to another (מלך).
+    var keepEnding =
+      !!affixes &&
+      index.distinct.some(function (token) {
+        return token !== word && isPrefixed(token, word);
+      });
     for (var u = 0; u < chunk.units.length; u++) {
       var unit = chunk.units[u];
       if (!unit.h) continue;
       for (var i = 0; i < unit.h.length; i++) {
         var english = segmentEnglish(unit, i);
         if (!english) continue;
-        var tokens = NS.hebrewTokens(unit.h[i]);
-        if (!tokens.length) continue;
-        var hit = null;
-        var hitTier = 0;
+        var tokens = index.units[u][i];
+        var hit = -1;
+        var hitCost = -1;
         for (var t = 0; t < tokens.length; t++) {
-          if (tokens[t] === word) {
+          var key = 'k' + tokens[t];
+          var cost = costs[key];
+          if (cost === undefined) {
+            cost = costs[key] = affixes ? affixCost(word, tokens[t], keepEnding) : tokens[t] === word ? 0 : -1;
+          }
+          if (cost >= 0 && (hitCost < 0 || cost < hitCost)) {
             hit = t;
-            hitTier = 1;
-            break;
+            hitCost = cost;
           }
         }
-        if (hit === null) {
-          for (var t2 = 0; t2 < tokens.length; t2++) {
-            if (stripPrefixes(tokens[t2]) === bare) {
-              hit = t2;
-              hitTier = 2;
-              break;
-            }
-          }
-        }
-        if (hit === null) {
-          for (var t3 = 0; t3 < tokens.length; t3++) {
-            if (tokens[t3].length > word.length && tokens[t3].indexOf(word) >= 0) {
-              hit = t3;
-              hitTier = 3;
-              break;
-            }
-          }
-        }
-        if (hit === null) continue;
-        var occ = {
+        if (hit < 0) continue;
+        found.push({
           unit: unit,
           segIndex: i,
           hebrew: unit.h[i],
           english: english,
           tokenIndex: hit,
-          tier: hitTier,
-        };
-        if (hitTier === 1) exact.push(occ);
-        else if (hitTier === 2) loose.push(occ);
-        else substring.push(occ);
+          token: tokens[hit],
+          cost: hitCost,
+        });
       }
     }
-    if (exact.length >= WA.MIN_OCCURRENCES) return exact;
-    var merged = exact.concat(loose);
-    if (merged.length >= WA.MIN_OCCURRENCES) return merged;
-    return merged.concat(substring);
+    if (!affixes) return found;
+    var limit = 0;
+    var kept = [];
+    while (limit <= 6) {
+      kept = found.filter(function (o) {
+        return o.cost <= limit;
+      });
+      if (kept.length >= (want || WA.MIN_OCCURRENCES)) break;
+      limit++;
+    }
+    return kept;
   };
 
   /** Spread `occurrences` across the book when there are more than `max`. */
@@ -216,154 +331,333 @@
   }
   WA.englishTokens = englishTokens;
 
+  var familyCache = {};
+
   /**
-   * Every English word/bigram's evidence across the passages, ungated:
-   * how many passages contain it (`count`) and its average relative-position
-   * drift from the Hebrew word (`distance`). Sorted most-common first; ties
-   * break on smaller drift, then bigrams, then alphabetically.
+   * The forms of one English word count as one: wash, washes, washed, washing.
+   * A crude stem, only ever used to compare words, never shown.
    */
-  function candidateStats(occurrences) {
-    var analysed = occurrences.length;
-    if (!analysed) return [];
-    var stats = {}; // key -> {text, count, distanceSum, isBigram}
-    for (var o = 0; o < occurrences.length; o++) {
-      var occ = occurrences[o];
-      var heTokens = NS.hebrewTokens(occ.hebrew);
-      var heRatio = heTokens.length > 1 ? occ.tokenIndex / (heTokens.length - 1) : 0.5;
-      var enTokens = englishTokens(occ.english);
-      if (!enTokens.length) continue;
-      var seen = {};
-      function offer(key, text, enIndex) {
-        if (seen[key]) return;
-        seen[key] = 1;
-        var enRatio = enTokens.length > 1 ? enIndex / (enTokens.length - 1) : 0.5;
-        var s = stats[key];
-        if (!s) s = stats[key] = { text: text, count: 0, distanceSum: 0, isBigram: key.indexOf(' ') >= 0 };
-        s.count++;
-        s.distanceSum += Math.abs(heRatio - enRatio);
+  function family(word) {
+    if (word.length <= 3 || STOPWORDS[word]) return word;
+    var key = 'k' + word;
+    if (familyCache[key]) return familyCache[key];
+    var t = word.replace(/['’]s$/, '');
+    if (t.length > 4 && /ies$/.test(t)) t = t.slice(0, -3) + 'y';
+    else if (t.length > 4 && /(ches|shes|sses|xes)$/.test(t)) t = t.slice(0, -2);
+    else if (t.length > 3 && /[^su]s$/.test(t)) t = t.slice(0, -1);
+    if (t.length > 5 && /ing$/.test(t)) t = t.slice(0, -3).replace(/([^aeiouls])\1$/, '$1');
+    else if (t.length > 4 && /ed$/.test(t)) t = t.slice(0, -2).replace(/([^aeiouls])\1$/, '$1');
+    if (t.length > 3 && /e$/.test(t)) t = t.slice(0, -1);
+    familyCache[key] = t;
+    return t;
+  }
+
+  function familyTokens(html) {
+    return englishTokens(html).map(family);
+  }
+
+  /** The longest English rendering one Hebrew word may be claimed to have. */
+  var MAX_PHRASE = 4;
+
+  /**
+   * The words and phrases of one segment's English that could be a rendering:
+   * up to MAX_PHRASE words from one clause, not starting or ending with a
+   * function word ("day of atonement" yes, "of atonement" no). Keyed by word
+   * family; each has its wording and its relative position in the segment.
+   */
+  function phrasesOf(english) {
+    var clauses = NS.safeText(english || '').split(/[.,;:!?()[\]{}"“”—–]+/);
+    var words = clauses.map(englishTokens);
+    var total = words.reduce(function (n, c) {
+      return n + c.length;
+    }, 0);
+    var out = {};
+    var offset = 0;
+    words.forEach(function (clause) {
+      for (var i = 0; i < clause.length; i++) {
+        if (STOPWORDS[clause[i]] || clause[i].length < 2) continue;
+        for (var n = 1; n <= MAX_PHRASE && i + n <= clause.length; n++) {
+          if (STOPWORDS[clause[i + n - 1]]) continue;
+          var run = clause.slice(i, i + n);
+          var key = run.map(family).join(' ');
+          if (out[key] === undefined) {
+            out[key] = {
+              text: run.join(' '),
+              at: total > 1 ? (offset + i + (n - 1) / 2) / (total - 1) : 0.5,
+            };
+          }
+        }
       }
-      for (var i = 0; i < enTokens.length; i++) {
-        var tok = enTokens[i];
-        if (tok.length < 2 || STOPWORDS[tok]) continue;
-        offer(tok, tok, i);
-      }
-      for (var j = 0; j + 1 < enTokens.length; j++) {
-        if (STOPWORDS[enTokens[j]] && STOPWORDS[enTokens[j + 1]]) continue;
-        var bigram = enTokens[j] + ' ' + enTokens[j + 1];
-        if (STOPWORDS[enTokens[j]] || STOPWORDS[enTokens[j + 1]]) continue;
-        offer(bigram, bigram, j);
-      }
-    }
-    var out = [];
-    Object.keys(stats).forEach(function (key) {
-      var s = stats[key];
-      out.push({
-        text: s.text,
-        count: s.count,
-        distance: s.distanceSum / s.count,
-        isBigram: s.isBigram,
-      });
-    });
-    out.sort(function (a, b) {
-      if (b.count !== a.count) return b.count - a.count;
-      if (a.distance !== b.distance) return a.distance - b.distance;
-      if (a.isBigram !== b.isBigram) return a.isBigram ? -1 : 1;
-      return a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
+      offset += clause.length;
     });
     return out;
   }
 
-  /**
-   * Rank English words/bigrams by how many analysed passages contain them.
-   *
-   * Ties are broken by relative position: the Hebrew word sits at some
-   * fraction of its segment, so a candidate sitting at a similar fraction of
-   * the English segments is likelier to be its rendering than a topic word
-   * that merely recurs.
-   *
-   * A candidate is gated in only when it appears in at least half of the
-   * analysed passages AND sits at a matching relative position
-   * (`distance <= WA.MAX_DISTANCE`): the half alone admits background words
-   * that merely follow the Hebrew word ("said" after a name, say).
-   *
-   * @returns {Array<{text:string, count:number, distance:number}>} candidates
-   *   meeting the frequency gate, best first (possibly empty).
-   */
-  WA.rankCandidates = function (occurrences) {
-    var analysed = occurrences.length;
-    if (!analysed) return [];
-    var minimum = Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed / 2));
-    return candidateStats(occurrences).filter(function (c) {
-      return c.count >= minimum && c.distance <= WA.MAX_DISTANCE;
-    });
-  };
+  /** "day of atonement", "fear of the lord": one expression, often one Hebrew word. */
+  var CONSTRUCT = /^\S+ of (the )?\S+$/;
 
-  /**
-   * The ordered list of plausible renderings to offer the user: the dominant
-   * one first, then context variants and phrase renderings, most common
-   * first. A word is listed only on multiple hits — at least
-   * `WA.MIN_OCCURRENCES` passages and 15% of those analysed — and only when
-   * it sits at the Hebrew word's relative position, so one-offs and
-   * background vocabulary never appear.
-   *
-   * A bigram and its constituent words usually evidence the same rendering
-   * ("torah scholar" vs "scholar"): when a bigram is listed, its words are
-   * dropped if the bigram is about as common; when a constituent word is far
-   * commoner than the bigram, the bigram is dropped instead ("shmuel" over
-   * "shmuel said").
-   */
-  WA.listCandidates = function (occurrences) {
-    var analysed = occurrences.length;
-    if (!analysed) return [];
-    var minimum = Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed * 0.15));
-    var kept = candidateStats(occurrences).filter(function (c) {
-      return c.count >= minimum && c.distance <= WA.MAX_DISTANCE;
-    });
-    var byText = {};
-    kept.forEach(function (c) {
-      byText[c.text] = c;
-    });
-    function constituents(bigram) {
-      return bigram.text.split(' ');
+  /** A segment's English as ` word word word `, for whole-phrase lookups. */
+  function joined(english) {
+    return ' ' + familyTokens(english).join(' ') + ' ';
+  }
+
+  /** The chunk's translated segments, cached on it. */
+  function segmentsOf(chunk) {
+    var cache = chunk._english;
+    if (!cache) {
+      var segments = [];
+      for (var u = 0; u < chunk.units.length; u++) {
+        var unit = chunk.units[u];
+        if (!unit.h) continue;
+        for (var i = 0; i < unit.h.length; i++) {
+          var english = segmentEnglish(unit, i);
+          if (english) segments.push({ english: joined(english), hebrew: unit.h[i] });
+        }
+      }
+      cache = { segments: segments, counts: {} };
+      Object.defineProperty(chunk, '_english', { value: cache, configurable: true });
     }
-    // A constituent far commoner than the bigram is the rendering; drop the bigram.
-    kept = kept.filter(function (c) {
-      if (!c.isBigram) return true;
-      return !constituents(c).some(function (w) {
-        var u = byText[w];
-        return u && u.count >= c.count + 5;
+    return cache;
+  }
+
+  /** How many segments of the chunk use `text`. */
+  function segmentsUsing(chunk, text) {
+    var cache = segmentsOf(chunk);
+    var key = 'k' + text;
+    if (cache.counts[key] === undefined) {
+      var needle = ' ' + text + ' ';
+      cache.counts[key] = cache.segments.filter(function (s) {
+        return s.english.indexOf(needle) >= 0;
+      }).length;
+    }
+    return cache.counts[key];
+  }
+
+  /** How closely Hebrew tokens and an English word keep to the same segments. */
+  function togetherness(chunk, forms, english) {
+    var cache = segmentsOf(chunk);
+    var needle = ' ' + english + ' ';
+    var hebrew = 0;
+    var both = 0;
+    cache.segments.forEach(function (s) {
+      if (!s.tokens) {
+        s.tokens = {};
+        NS.hebrewTokens(s.hebrew).forEach(function (t) {
+          s.tokens['k' + t] = 1;
+        });
+      }
+      var has = forms.some(function (f) {
+        return s.tokens['k' + f];
+      });
+      if (!has) return;
+      hebrew++;
+      if (s.english.indexOf(needle) >= 0) both++;
+    });
+    var total = hebrew + segmentsUsing(chunk, english);
+    return total ? (2 * both) / total : 0;
+  }
+
+  /** The other Hebrew words close by the selected one, and its own forms. */
+  function surroundings(occurrences) {
+    var forms = {};
+    var others = {};
+    occurrences.forEach(function (occ) {
+      forms[NS.hebrewTokens(occ.hebrew)[occ.tokenIndex]] = 1;
+    });
+    occurrences.slice(0, 3).forEach(function (occ) {
+      var tokens = NS.hebrewTokens(occ.hebrew);
+      // Only the words close by: a phrase comes from one spot in the line.
+      for (var i = Math.max(0, occ.tokenIndex - 3); i <= occ.tokenIndex + 3; i++) {
+        if (tokens[i] && !forms[tokens[i]]) others[tokens[i]] = 1;
+      }
+    });
+    return { mine: Object.keys(forms), others: Object.keys(others) };
+  }
+
+  /** Whether a word next door has a far stronger claim to this English word. */
+  function belongsNextDoor(chunk, occurrences, english) {
+    var near = surroundings(occurrences);
+    var own = togetherness(chunk, near.mine, english);
+    return near.others.some(function (other) {
+      var theirs = togetherness(chunk, [other], english);
+      return theirs >= 0.4 && theirs > own * 2.5;
+    });
+  }
+
+  /**
+   * Whether a phrase has taken in the translation of a word next door
+   * ("priests partake" for כהנים). "X of Y" is left whole.
+   */
+  function borrows(chunk, occurrences, text) {
+    if (text.indexOf(' ') < 0 || CONSTRUCT.test(text)) return false;
+    var near = surroundings(occurrences);
+    var mine = near.mine;
+    return text.split(' ').some(function (word) {
+      if (STOPWORDS[word]) return false;
+      var own = togetherness(chunk, mine, word);
+      return near.others.some(function (other) {
+        return togetherness(chunk, [other], word) > own * 1.5 + 0.05;
       });
     });
-    var keptBigrams = kept.filter(function (c) {
-      return c.isBigram;
+  }
+
+  /** Words that sit beside many others without being part of their meaning. */
+  var REPORTING = {};
+  'said says say taught teaches stated states asked replied'.split(' ').forEach(function (w) {
+    REPORTING[family(w)] = 1;
+  });
+
+  function extends_(longer, shorter) {
+    var have = ' ' + shorter + ' ';
+    return longer.split(' ').every(function (w) {
+      return have.indexOf(' ' + w + ' ') >= 0 || !REPORTING[w];
     });
-    // A bigram about as common as its constituent word replaces that word.
-    kept = kept.filter(function (c) {
-      if (c.isBigram) return true;
-      return !keptBigrams.some(function (b) {
-        return constituents(b).indexOf(c.text) >= 0 && b.count >= c.count - 2;
+  }
+
+  function within(longer, shorter) {
+    return (' ' + longer + ' ').indexOf(' ' + shorter + ' ') >= 0;
+  }
+
+  /**
+   * The plausible renderings of the Hebrew word, best first.
+   *
+   * Candidates come only from `opts.targets` (the line the reader is on) when
+   * given; the other occurrences are the evidence for choosing among them.
+   * With `opts.chunk`, a candidate is ranked by how specific it is to the
+   * segments holding the word, not by raw frequency.
+   *
+   * `opts.onLine` says the targets are the very line selected: word order then
+   * only nudges the ranking, and two passages are evidence enough.
+   */
+  WA.listCandidates = function (occurrences, opts) {
+    opts = opts || {};
+    var analysed = occurrences.length;
+    if (!analysed) return [];
+    var total = opts.total || analysed;
+    var minimum = opts.onLine
+      ? Math.max(2, Math.ceil(analysed * 0.1))
+      : Math.max(WA.MIN_OCCURRENCES, Math.ceil(analysed * 0.15));
+
+    var offered = {};
+    (opts.targets || occurrences).forEach(function (occ) {
+      var phrases = phrasesOf(occ.english);
+      for (var key in phrases) if (offered[key] === undefined) offered[key] = phrases[key].text;
+    });
+
+    var evidence = occurrences.map(function (occ) {
+      var tokens = NS.hebrewTokens(occ.hebrew);
+      return {
+        english: joined(occ.english),
+        phrases: phrasesOf(occ.english),
+        at: tokens.length > 1 ? occ.tokenIndex / (tokens.length - 1) : 0.5,
+      };
+    });
+
+    var found = [];
+    Object.keys(offered).forEach(function (text) {
+      var count = 0;
+      var drift = 0;
+      evidence.forEach(function (e) {
+        if (e.phrases[text] === undefined) return;
+        count++;
+        drift += Math.abs(e.at - e.phrases[text].at);
       });
+      if (count < minimum) return;
+      var c = { text: text, count: count, distance: drift / count, words: text.split(' ').length };
+      if (!opts.onLine && c.distance > WA.MAX_DISTANCE) return;
+      if (opts.chunk) {
+        var everywhere = Math.max(segmentsUsing(opts.chunk, text), count);
+        // `count` is out of the analysed sample; scale it to all occurrences.
+        c.score = (2 * count * (total / analysed)) / (total + everywhere);
+        if (c.score < WA.MIN_ASSOCIATION) return;
+      } else {
+        c.score = count;
+      }
+      // Specific to the word (the score) and there nearly every time it is.
+      c.rank = Math.sqrt(c.score * (count / analysed)) * (1 - c.distance / 2);
+      if (WEAK[text]) c.rank *= 0.6;
+      // Longer stretches recur by quotation, so each extra word must earn it.
+      if (!CONSTRUCT.test(text)) {
+        var content = text.split(' ').filter(function (w) {
+          return !STOPWORDS[w];
+        }).length;
+        c.rank *= 1 - 0.1 * (content - 1);
+      }
+      found.push(c);
     });
-    return kept.slice(0, WA.MAX_LISTED);
+    found.sort(function (a, b) {
+      return b.rank - a.rank || b.words - a.words || (a.text < b.text ? -1 : 1);
+    });
+
+    // A close second wins when the leader is really a neighbour's word and the
+    // second is not (ויברא: "created" over "Elohim", which is אלהים).
+    if (opts.chunk && found.length > 1 && found[1].rank >= found[0].rank * 0.75) {
+      var targets = opts.targets || occurrences;
+      if (
+        belongsNextDoor(opts.chunk, targets, found[0].text) &&
+        !belongsNextDoor(opts.chunk, targets, found[1].text)
+      ) {
+        found.splice(0, 2, found[1], found[0]);
+      }
+    }
+
+    // One Hebrew word often needs several English ones: a longer phrase that
+    // turns up nearly as often as its part is the whole rendering.
+    var listed = [];
+    var verdicts = {};
+    function whole(c) {
+      if (!opts.chunk) return true;
+      var key = 'k' + c.text;
+      if (verdicts[key] === undefined) {
+        verdicts[key] = !borrows(opts.chunk, opts.targets || occurrences, c.text);
+      }
+      return verdicts[key];
+    }
+    found.forEach(function (c) {
+      if (listed.length >= WA.MAX_LISTED || !whole(c)) return;
+      var best = c;
+      found.forEach(function (longer) {
+        if (
+          longer.words > best.words &&
+          within(longer.text, c.text) &&
+          extends_(longer.text, c.text) &&
+          longer.count >= Math.ceil(c.count * 0.75) &&
+          longer.rank >= c.rank * 0.7 &&
+          whole(longer)
+        ) {
+          best = longer;
+        }
+      });
+      var overlaps = listed.some(function (kept) {
+        return within(kept.text, best.text) || within(best.text, kept.text);
+      });
+      if (!overlaps) listed.push(best);
+    });
+    return listed.slice(0, WA.MAX_LISTED).map(function (c) {
+      c.text = offered[c.text];
+      return c;
+    });
   };
 
-  /** The occurrences whose English actually uses `text` (word or bigram). */
+  /** `text` as this English words it (another form of it), or null. */
+  function wordingIn(english, text) {
+    var wanted = familyTokens(text).join(' ');
+    var tokens = englishTokens(english);
+    var families = tokens.map(family);
+    var length = wanted.split(' ').length;
+    for (var i = 0; i + length <= tokens.length; i++) {
+      if (families.slice(i, i + length).join(' ') === wanted) {
+        return tokens.slice(i, i + length).join(' ');
+      }
+    }
+    return null;
+  }
+
+  /** The occurrences whose English uses `text`, in any of its forms. */
   WA.passagesFor = function (occurrences, text) {
     if (!text) return occurrences;
-    var parts = String(text).toLowerCase().split(/\s+/).filter(Boolean);
     return occurrences.filter(function (occ) {
-      var tokens = englishTokens(occ.english);
-      for (var i = 0; i + parts.length <= tokens.length; i++) {
-        var ok = true;
-        for (var j = 0; j < parts.length; j++) {
-          if (tokens[i + j] !== parts[j]) {
-            ok = false;
-            break;
-          }
-        }
-        if (ok) return true;
-      }
-      return false;
+      return wordingIn(occ.english, text) !== null;
     });
   };
 
@@ -428,11 +722,104 @@
 
   // ---- analysis entry point ---------------------------------------------------
 
+  /** The most common capitalisation of `text` in the passages (avraham → Avraham). */
+  function originalCase(occurrences, text) {
+    var re = new RegExp('\\b' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s-]+') + '\\b', 'gi');
+    var counts = {};
+    var best = text;
+    var bestCount = 0;
+    occurrences.forEach(function (occ) {
+      (NS.safeText(occ.english).match(re) || []).forEach(function (m) {
+        var n = (counts['k' + m] = (counts['k' + m] || 0) + 1);
+        if (n > bestCount) {
+          best = m;
+          bestCount = n;
+        }
+      });
+    });
+    return best;
+  }
+
+  /**
+   * The occurrences that are the reader's own line. The reader and the pack are
+   * different editions split differently, so this goes by shared words: most of
+   * the shorter side must be in the other.
+   */
+  function onLine(occurrences, line) {
+    var mine = NS.hebrewTokens(line);
+    if (!mine.length) return [];
+    var inLine = {};
+    mine.forEach(function (t) {
+      inLine['k' + t] = 1;
+    });
+    var scored = occurrences.map(function (occ) {
+      var tokens = NS.hebrewTokens(occ.hebrew);
+      var shared = tokens.filter(function (t) {
+        return inLine['k' + t];
+      }).length;
+      var shorter = Math.min(tokens.length, mine.length);
+      // A very short side proves nothing by overlap: it must be the same line.
+      if (shorter < 3 && tokens.join(' ') !== mine.join(' ')) return 0;
+      return shared / shorter;
+    });
+    var best = Math.max.apply(null, scored.concat(0));
+    if (best < 0.6) return [];
+    return occurrences.filter(function (occ, i) {
+      return scored[i] >= best * 0.9;
+    });
+  }
+
+  /** The `max` occurrences closest to `from`, working outwards both ways. */
+  function nearestOccurrences(occurrences, from, max) {
+    var at = occurrences.indexOf(from);
+    return occurrences
+      .map(function (occ, i) {
+        return { occ: occ, gap: Math.abs(i - at), i: i };
+      })
+      .sort(function (a, b) {
+        return a.gap - b.gap || a.i - b.i;
+      })
+      .slice(0, max)
+      .map(function (x) {
+        return x.occ;
+      });
+  }
+
+  /** One search pass: the renderings supported by these occurrences. */
+  function renderingsFor(chunk, occurrences, opts) {
+    var here = occurrences.filter(function (o) {
+      return opts.preferredUnit && o.unit.a && o.unit.a[0] === opts.preferredUnit;
+    });
+    var line = opts.line ? onLine(occurrences, opts.line) : [];
+    // With no reader line, a word found once in the chapter pins the line too.
+    if (!line.length && !opts.line && here.length === 1) line = here;
+    var targets = line.length ? line : here;
+
+    var analysed = line.length
+      ? nearestOccurrences(occurrences, line[0], WA.MAX_ANALISED)
+      : sampleOccurrences(occurrences, WA.MAX_ANALISED);
+    // The reader's own passages are always part of the evidence.
+    targets.slice(0, WA.MAX_EXAMPLES).forEach(function (o) {
+      if (analysed.indexOf(o) < 0) analysed.push(o);
+    });
+    var listing = [];
+    if (analysed.length >= (line.length ? 2 : WA.MIN_OCCURRENCES)) {
+      listing = WA.listCandidates(analysed, {
+        chunk: chunk,
+        total: occurrences.length,
+        targets: targets.length ? targets : null,
+        onLine: line.length > 0,
+      });
+    }
+    return { occurrences: occurrences, analysed: analysed, listing: listing, line: line };
+  }
+
   /**
    * Analyse `wordInfo` (from WA.wordFromPayload) against a loaded chunk.
-   * `opts.preferredUnit` is the reader's current unit address (unit.a[0]),
-   * used only to pick the fallback passage. Always returns a result object
-   * the renderer can draw; `mode` is 'analysed' or 'phrase'.
+   * `opts.line` is the reader's Hebrew line, whose English must hold the answer;
+   * `opts.preferredUnit` is the reader's current unit address (unit.a[0]).
+   * Always returns a result object the renderer can draw; `mode` is
+   * 'analysed' (a rendering was found) or 'phrase'.
    */
   WA.analyse = function (book, chunk, wordInfo, opts) {
     opts = opts || {};
@@ -442,10 +829,10 @@
       display: wordInfo.display || wordInfo.word || '',
       phrase: wordInfo.phrase || '',
       multiWord: !!wordInfo.multiWord,
-      candidates: [],
       listing: [],
       selectedCandidate: null,
       primary: null,
+      affixes: false,
       occurrences: [],
       analysed: [],
       totalOccurrences: 0,
@@ -453,18 +840,27 @@
       reason: '',
     };
     if (wordInfo.word) {
-      var occurrences = WA.findOccurrences(chunk, wordInfo.word);
-      result.occurrences = occurrences;
-      result.totalOccurrences = occurrences.length;
-      result.analysed = sampleOccurrences(occurrences, WA.MAX_ANALISED);
-      if (result.analysed.length >= WA.MIN_OCCURRENCES) {
-        result.candidates = WA.rankCandidates(result.analysed);
-        result.listing = WA.listCandidates(result.analysed);
+      var exact = WA.findOccurrences(chunk, wordInfo.word, false);
+      if (exact.length && exact.length < WA.ENOUGH_OCCURRENCES) {
+        var wider = WA.findOccurrences(chunk, wordInfo.word, true, WA.ENOUGH_OCCURRENCES);
+        if (wider.length > exact.length) exact = wider;
       }
-      // A rendering the user picked (from the word submenu) is a claim the
-      // listing rules already vetted, so it counts as the answer even when
-      // no single rendering reaches the stricter half-of-passages gate.
-      if (opts.selectedCandidate && result.listing.length) {
+      var pass = renderingsFor(chunk, exact, opts);
+      if (!pass.listing.length) {
+        pass = renderingsFor(chunk, WA.findOccurrences(chunk, wordInfo.word, true), opts);
+        result.affixes = true;
+      }
+      result.occurrences = pass.occurrences;
+      result.totalOccurrences = pass.occurrences.length;
+      // The reader's own line leads the evidence.
+      result.analysed = pass.line.concat(
+        pass.analysed.filter(function (o) {
+          return pass.line.indexOf(o) < 0;
+        })
+      );
+      result.listing = pass.listing;
+      // A rendering carried by the menu click, when the evidence still has it.
+      if (opts.selectedCandidate) {
         var wanted = String(opts.selectedCandidate).toLowerCase();
         for (var ci = 0; ci < result.listing.length; ci++) {
           if (result.listing[ci].text === wanted) {
@@ -473,39 +869,19 @@
           }
         }
       }
-      // The single rendering to present: the user's submenu pick when valid,
-      // else the top of the deduped listing (which prefers a phrase rendering
-      // over its constituent words), else the gated leader. When nothing
-      // reaches the half-of-passages gate, the listing's most common meaning
-      // is the fallback answer rather than no answer at all.
-      result.primary =
-        result.selectedCandidate || result.listing[0] || result.candidates[0] || null;
+      result.primary = result.selectedCandidate || result.listing[0] || null;
       if (result.primary) {
+        result.primary.label = originalCase(result.analysed, result.primary.text);
         result.mode = 'analysed';
         return result;
       }
-      result.reason = occurrences.length
-        ? 'unstable'
-        : 'not-found';
+      result.reason = result.totalOccurrences ? 'unstable' : 'not-found';
     }
     // Phrase fallback: the passage containing the word/phrase.
     var needle = result.multiWord ? wordInfo.phrase : wordInfo.word || wordInfo.phrase;
     result.phraseSegment = WA.findPhraseSegment(chunk, needle, opts.preferredUnit);
-    if (!result.phraseSegment && wordInfo.word) {
-      // No segment matched under this spelling; the first looser occurrence
-      // (prefix-stripped/substring tiers) is still the passage to show.
-      var first = result.analysed[0] || result.occurrences[0];
-      if (first) {
-        result.phraseSegment = {
-          unit: first.unit,
-          segIndex: first.segIndex,
-          hebrew: first.hebrew,
-          english: first.english,
-          tokenIndex: first.tokenIndex,
-          tier: first.tier,
-          score: 1,
-        };
-      }
+    if (!result.phraseSegment && result.occurrences.length) {
+      result.phraseSegment = result.occurrences[0];
     }
     return result;
   };
@@ -517,23 +893,21 @@
     return NS.Views.addressLabel(book, occ.unit, occ.segIndex, groups);
   }
 
-  /** Hebrew segment as text nodes, with matching word tokens wrapped in <mark>. */
-  function hebrewWithWord(parent, hebrew, word) {
+  /** Hebrew segment as text nodes, with the matched word wrapped in <mark>. */
+  function hebrewWithWord(parent, hebrew, word, token) {
     var parts = String(hebrew || '').split(/(\s+)/);
-    var bare = word ? stripPrefixes(word) : '';
     for (var i = 0; i < parts.length; i++) {
       var part = parts[i];
       if (!part) continue;
       var norm = NS.normalizeHebrew(part);
-      var isWord =
-        !!word && norm && (norm === word || (bare && stripPrefixes(norm) === bare));
-      if (isWord) parent.appendChild(el('mark', 'word-mark', part));
+      if (norm && (norm === word || norm === token)) parent.appendChild(el('mark', 'word-mark', part));
       else parent.appendChild(document.createTextNode(part));
     }
   }
 
   function collectTextNodes(node, out) {
-    var children = node.childNodes ? node.childNodes.slice() : [];
+    // A browser's childNodes is a NodeList, which has no slice().
+    var children = Array.prototype.slice.call(node.childNodes || []);
     for (var i = 0; i < children.length; i++) {
       var child = children[i];
       if (child.nodeType === 3 || !child.tagName) {
@@ -548,7 +922,7 @@
   function highlightEnglish(root, patterns) {
     if (!patterns || !patterns.length) return;
     var escaped = patterns.map(function (p) {
-      return String(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return String(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s-]+');
     });
     var re = new RegExp('\\b(' + escaped.join('|') + ')\\b', 'gi');
     var nodes = [];
@@ -585,7 +959,7 @@
     var he = el('div', 'word-he');
     he.dir = 'rtl';
     he.lang = 'he';
-    hebrewWithWord(he, occ.hebrew, word);
+    hebrewWithWord(he, occ.hebrew, word, occ.token);
     block.appendChild(he);
 
     var en = el('div', 'word-en');
@@ -595,7 +969,7 @@
       highlightEnglish(
         en,
         candidates.map(function (c) {
-          return c.text;
+          return wordingIn(occ.english, c.text) || c.text;
         })
       );
     }
@@ -645,13 +1019,12 @@
     // The one rendering this page presents (see WA.analyse): the submenu
     // pick when valid, else the most common meaning. No alternatives list —
     // the passages below show the evidence for this rendering.
-    var primary =
-      result.primary || result.selectedCandidate || result.candidates[0] || null;
+    var primary = result.primary;
 
     if (primary && result.mode === 'analysed') {
       var answer = el('div', 'word-answer');
       answer.appendChild(el('div', 'word-answer-label', NS.t('תרגום המילה באנגלית')));
-      answer.appendChild(el('div', 'word-candidate', primary.text));
+      answer.appendChild(el('div', 'word-candidate', primary.label || primary.text));
       var countLine = el('div', 'word-candidate-count');
       countLine.appendChild(
         document.createTextNode(
@@ -694,12 +1067,12 @@
     // in their English (and the Hebrew word marked in theirs). When there is
     // no rendering, the containing phrase below is the evidence instead.
     var shown = primary ? WA.passagesFor(result.analysed, primary.text) : [];
-    var highlight = primary ? [primary] : result.candidates;
+    var highlight = primary ? [primary] : [];
     if (result.phraseSegment && !primary) {
       var phraseHead = el('h3', 'word-section', NS.t('הקטע'));
       wrap.appendChild(phraseHead);
       wrap.appendChild(
-        passageBlock(book, result.phraseSegment, result.word, result.candidates)
+        passageBlock(book, result.phraseSegment, result.word, [])
       );
     } else if (!primary && (result.multiWord || result.mode !== 'analysed')) {
       var missing = el('p', 'word-note', NS.t('לא נמצא הקטע המכיל מילה זו בחבילה'));

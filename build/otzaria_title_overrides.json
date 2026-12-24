@@ -11,6 +11,8 @@
     "excludedOtzariaTitles : Otzaria titles to never map (e.g. a PDF facsimile of the same work)"
   ],
   "byOtzariaTitle": {},
-  "aliases": {},
+  "aliases": {
+    "Kitzur Shulchan Arukh": ["קיצור שולחן ערוך"]
+  },
   "excludedOtzariaTitles": []
 }

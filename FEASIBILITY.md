@@ -24,9 +24,14 @@ a full export checkout or a running Otzaria app.
    a split the user made in another tab can be read as the plugin's, a separate tab on
    the same text at the same line can be mistaken for the split's reader, and a reader
    tab for the same text that is open elsewhere stays where it is.
-4. **Reader context menu:** the manifest contributes one action, **Translate
-   selected passage**, which opens the selected passage on a new plugin page, beside
-   the reader when the Settings option is on.
+4. **Reader context menu:** the manifest contributes **Translate selected
+   passage** and one word item. The plugin relabels the word item with the
+   selected word's English through `reader.updateContextMenuItem`, or turns it
+   into **Open passage translation**. Otzaria builds the menu when it opens, so
+   an open menu is not redrawn. A hidden plugin page is suspended and only
+   queues selection events, so the manifest also asks for `app.run_on_startup`
+   and `app.background_keep_alive` (both off until the user allows them) to run a
+   background copy that only maintains the menu.
 5. **Follow reader:** **Follow reader** subscribes to
    `reader.current_ref_changed`; turning it on also refreshes from
    `reader.getCurrentRef`. The handler normalizes the known title, id and

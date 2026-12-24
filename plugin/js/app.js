@@ -19,15 +19,11 @@
   var Ref = NS.Ref;
   var App = (NS.App = {});
 
-  // Context-menu item ids declared in manifest.json. The word sub-menu is
-  // declared there gated on a storage flag and with a single static child
-  // (MENU_WORD_ID) as a pre-computation fallback; while this plugin runs,
-  // its title and single child are replaced with the current word's one
-  // rendering, and the entry is hidden whenever there is nothing to show.
+  // Context-menu item ids declared in manifest.json. The word item's title is
+  // replaced with the selected word's English rendering (or a passage-
+  // translation label), and it is hidden when there is nothing to offer.
   var MENU_TRANSLATE_ID = 'english-translation';
-  var MENU_WORD_ID = 'english-word-analysis';
-  var MENU_WORD_SUBMENU_ID = 'english-word-submenu';
-  var MENU_WORD_CAND_PREFIX = 'english-word-cand-';
+  var MENU_WORD_ID = 'english-word';
   var MENU_ICON = 'fluent:translate_24_regular';
 
   // The view-bar buttons, one per view, kept so the active one can be marked.
@@ -62,6 +58,9 @@
 
     window.Otzaria.on('plugin.boot', function (payload) {
       var app = (payload && payload.app) || {};
+      // Otzaria also runs the plugin hidden, so the reader menu can follow the
+      // selection while the plugin page is closed. That copy opens no pages.
+      state.background = app.runMode === 'background';
       NS.setLanguage(app.language, app.textDirection);
       NS.applyDirection();
       NS.applyTheme(payload && payload.theme);
@@ -74,6 +73,7 @@
           state.manifest = manifest;
           NS.setPackInfo(manifest);
           initWordMenu();
+          if (state.background) return null;
           // Pages opened before the data arrived are loaded now; with none, show
           // the reader's location.
           return reloadPages().then(function () {
@@ -86,25 +86,16 @@
 
     // The context-menu actions: "Translate selected passage" opens the whole
     // section the selection belongs to on a new page, scrolled to and
-    // outlined. "Analyse word in English" instead searches the current text
-    // for the clicked word and isolates its English rendering (see
-    // js/word-analysis.js); it falls back to that same passage when the word
-    // cannot be isolated.
+    // outlined. The word item opens the word page for the rendering it showed,
+    // or that same passage when no rendering could be isolated.
     window.Otzaria.on('reader.context_menu_item_clicked', function (payload) {
+      if (state.background) return;
       payload = payload || {};
       var itemId = payload.itemId || '';
-      var isWordCandidate = itemId.indexOf(MENU_WORD_CAND_PREFIX) === 0;
-      if (
-        itemId &&
-        itemId !== MENU_TRANSLATE_ID &&
-        itemId !== MENU_WORD_ID &&
-        !isWordCandidate
-      ) {
-        return;
-      }
+      if (itemId && itemId !== MENU_TRANSLATE_ID && itemId !== MENU_WORD_ID) return;
       var req = readerLocation(payload);
       req.selection = payload.selectedText || payload.selection || '';
-      if (itemId === MENU_WORD_ID || isWordCandidate) {
+      if (itemId === MENU_WORD_ID && !isPhraseClick(payload, req)) {
         openWordAnalysis(req, payload);
         return;
       }
@@ -118,7 +109,7 @@
     // A word-analysis page is not following anything: it answers a question
     // about the whole text, so reader movement leaves it alone.
     window.Otzaria.on('reader.current_ref_changed', function (payload) {
-      if (!NS.settings.follow) return;
+      if (state.background || !NS.settings.follow) return;
       var active = activePage();
       if (active && active.kind === 'word') return;
       var req = readerLocation(payload || {});
@@ -731,66 +722,60 @@
     return focused;
   }
 
-  // ---- word submenu (Translate "<word>" → its one rendering) ----------------
+  // ---- the word item in the reader's menu -----------------------------------
   //
-  // One native sub-menu item: "Translate \"<current word>\"". Hovering/clicking
-  // it opens a sub-menu whose single entry is the word's rendering in the
-  // current book (or, when no rendering recurs, an entry opening the
-  // containing phrase). There is deliberately no list of alternatives.
+  // One top-level item whose label IS the answer: the English rendering of the
+  // selected word. When none can be isolated (even allowing for prefixes and
+  // suffixes) it becomes a button for the passage translation. While the text
+  // is still loading it says so, and is relabelled when the answer is ready.
   //
-  // The item is shown only while it stands for something real: the manifest
-  // declares it with a storage-backed `when` (wordMenu.visible), and this
-  // code flips that key only after resolving the selection to a book that
-  // actually has English in the pack and computing the rendering for the
-  // word now selected. Hidden otherwise — no book, no translation for the
-  // book, a phrase selection, or nothing selected.
+  // Otzaria builds a menu when it is opened, so a relabel shows the next time
+  // the menu opens.
   //
-  // Freshness: refresh runs synchronously on every selection event (the host
-  // already throttles drags), with a per-word result cache, so the entry the
-  // user sees is for the word they just selected — not the previous one. The
-  // click handler additionally re-validates the rendering's word against the
-  // click payload's selection before trusting it.
+  // The visible and background copies of the plugin share this one item, so
+  // nothing about what was last sent is remembered here.
 
   var WORD_MENU_VISIBLE_KEY = 'wordMenu.visible';
-  var wordMenuState = { seq: 0, sent: '', visible: null, cache: {} };
-
-  function setWordMenuTitle(title) {
-    return NS.t('תרגם') + ' "' + title + '"';
-  }
+  var wordMenuState = { seq: 0, pending: null, cache: {} };
 
   function setWordMenuVisible(visible) {
-    if (wordMenuState.visible === visible) return;
-    wordMenuState.visible = visible;
     window.Otzaria
       .call('storage.set', { key: WORD_MENU_VISIBLE_KEY, value: visible })
       ['catch'](function (err) {
         NS.log('word menu visibility failed', err && err.code);
-        wordMenuState.visible = null;
       });
   }
 
   function hideWordMenu() {
-    wordMenuState.sent = '';
     setWordMenuVisible(false);
   }
 
-  function applyWordMenu(title, children) {
-    var patch = { title: title, children: children };
-    var sig = JSON.stringify(patch);
-    if (sig !== wordMenuState.sent) {
-      wordMenuState.sent = sig;
-      window.Otzaria
-        .call('reader.updateContextMenuItem', {
-          id: MENU_WORD_SUBMENU_ID,
-          patch: patch,
-        })
-        ['catch'](function (err) {
-          // Hosts without dynamic items keep the static child only.
-          NS.log('word submenu update failed', err && err.code);
-          wordMenuState.sent = '';
-        });
-    }
+  function applyWordMenu(title, param) {
+    window.Otzaria
+      .call('reader.updateContextMenuItem', {
+        id: MENU_WORD_ID,
+        patch: { title: title.length > 100 ? title.slice(0, 99) + '…' : title, param: param },
+      })
+      ['catch'](function (err) {
+        NS.log('word menu update failed', err && err.code);
+      });
     setWordMenuVisible(true);
+  }
+
+  function showPreparing(wordInfo) {
+    applyWordMenu(NS.t('מכין תרגום') + ' "' + wordInfo.display + '"…', { word: wordInfo.word });
+  }
+
+  function showPhraseItem(wordInfo) {
+    applyWordMenu(NS.t('פתח את תרגום הקטע'), { word: wordInfo.word, phrase: true });
+  }
+
+  /** True when the clicked word item was offering the passage translation for this word. */
+  function isPhraseClick(payload, req) {
+    var param = payload.param;
+    if (!param || typeof param !== 'object' || !param.phrase || !NS.WordAnalysis) return false;
+    var wordInfo = NS.WordAnalysis.wordFromPayload(payload, req);
+    return !!wordInfo.word && NS.normalizeHebrew(String(param.word || '')) === wordInfo.word;
   }
 
   function chunkHasEnglish(chunk) {
@@ -804,106 +789,133 @@
     return false;
   }
 
+  /**
+   * The Hebrew of the reader line a selection is on, or '' when Otzaria does
+   * not say. Its English is where the word's translation has to be.
+   */
+  function readerLine(req, hint) {
+    if (req.lineIndex === null) return Promise.resolve('');
+    var args = {
+      bookId: req.bookId || req.bookTitle,
+      sectionIndex: req.lineIndex,
+      layer: 'source',
+    };
+    var uid = req.bookUid || (hint && hint.bookUid);
+    if (uid) args.bookUid = String(uid);
+    return window.Otzaria
+      .call('reader.getSectionTextMap', args)
+      .then(function (res) {
+        var data = NS.unwrap(res, 'reader.getSectionTextMap');
+        return (data && data.sourceText) || '';
+      })
+      ['catch'](function (err) {
+        NS.log('reader line unavailable', err && err.code);
+        return '';
+      });
+  }
+
   function onSelectionChangedForMenu(payload) {
     refreshWordMenu(payload || {}, ++wordMenuState.seq);
   }
 
-  /** Recompute the word sub-menu for the selection in `payload`, now. */
+  /** Recompute the word item for the selection in `payload`, now. */
   function refreshWordMenu(payload, seq) {
-    if (!NS.WordAnalysis || !state.manifest) {
-      hideWordMenu();
-      return;
-    }
+    if (!NS.WordAnalysis) return;
     var text =
       payload.text || payload.renderedSelectedText || payload.selectedText || payload.selection || '';
     if (text && typeof text === 'object') text = text.text || text.selectedText || '';
     var wordInfo = NS.WordAnalysis.wordFromPayload({ selectedText: String(text || '') }, {});
-    if (!wordInfo.word) {
-      hideWordMenu();
-      return;
-    }
     var req = readerLocation(payload);
-    if (!req.bookTitle && !req.bookId && !req.bookUid && req.dbId === null) {
+    if (!wordInfo.word || (!req.bookTitle && !req.bookId && !req.bookUid && req.dbId === null)) {
+      wordMenuState.pending = null;
       hideWordMenu();
       return;
     }
+    if (!state.manifest) {
+      // Woken by this very selection: answer it once the data is in.
+      wordMenuState.pending = payload;
+      showPreparing(wordInfo);
+      return;
+    }
+    // Never leave the previous word's translation up while this one loads.
+    var key = [req.bookUid || req.dbId || req.bookTitle, req.ref, req.lineIndex, wordInfo.word].join('|');
+    var hit = wordMenuState.cache[key];
+    if (hit) {
+      applyWordMenu(hit.title, hit.param);
+      return;
+    }
+    showPreparing(wordInfo);
     App.treeHintFor(req.bookTitle, req.bookUid || req.dbId || req.bookId)
       .then(function (hint) {
         if (seq !== wordMenuState.seq) return null;
         var resolved = App.resolveWork(req.bookTitle, hint);
-        if (resolved.error || resolved.ambiguous) {
+        if (resolved.ambiguous) {
+          // The passage page asks which text is meant.
+          showPhraseItem(wordInfo);
+          return null;
+        }
+        if (resolved.error) {
           hideWordMenu();
           return null;
         }
-        var cacheKey = resolved.work + '|' + wordInfo.word;
-        var hit = wordMenuState.cache[cacheKey];
-        if (hit) {
-          applyWordMenu(hit.title, hit.children);
-          return null;
-        }
         var book = state.manifest.books[resolved.work];
-        return NS.Data.book(book.chunk).then(function (chunk) {
+        return Promise.all([NS.Data.book(book.chunk), readerLine(req, hint)]).then(function (got) {
+          var chunk = got[0];
           if (seq !== wordMenuState.seq) return;
           if (!chunkHasEnglish(chunk)) {
             hideWordMenu();
             return;
           }
-          var result = NS.WordAnalysis.analyse(book, chunk, wordInfo, {});
-          var title = setWordMenuTitle(wordInfo.display || wordInfo.word);
-          var children;
-          if (result.primary) {
-            children = [
-              {
-                id: MENU_WORD_CAND_PREFIX + '0',
-                type: 'item',
-                title: result.primary.text,
-                icon: MENU_ICON,
-                openPlugin: true,
+          var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
+          var result = NS.WordAnalysis.analyse(book, chunk, wordInfo, {
+            line: got[1],
+            preferredUnit: parsed ? parsed.chapter : null,
+          });
+          var entry = result.primary
+            ? {
+                title: result.primary.label,
                 param: { word: wordInfo.word, candidate: result.primary.text },
-              },
-            ];
-          } else {
-            children = [
-              {
-                id: MENU_WORD_ID,
-                type: 'item',
-                title: NS.t('הצג את הקטע המכיל מילה זו'),
-                icon: MENU_ICON,
-                openPlugin: true,
-                param: { word: wordInfo.word },
-              },
-            ];
-          }
-          wordMenuState.cache[cacheKey] = { title: title, children: children };
-          applyWordMenu(title, children);
+              }
+            : { title: NS.t('פתח את תרגום הקטע'), param: { word: wordInfo.word, phrase: true } };
+          wordMenuState.cache[key] = entry;
+          applyWordMenu(entry.title, entry.param);
         });
       })
       ['catch'](function (err) {
-        NS.log('word submenu refresh failed', err && err.code);
+        NS.log('word menu refresh failed', err && err.code);
+        if (seq === wordMenuState.seq) showPhraseItem(wordInfo);
       });
   }
 
-  /** Once the data is in, hide the entry, then adopt the reader's current selection if any. */
+  /** Once the data is in, answer the selection that is waiting, or the reader's current one. */
   function initWordMenu() {
+    wordMenuState.cache = {};
+    var pending = wordMenuState.pending;
+    wordMenuState.pending = null;
+    if (pending) {
+      refreshWordMenu(pending, ++wordMenuState.seq);
+      return;
+    }
     hideWordMenu();
-    if (!window.Otzaria || typeof window.Otzaria.call !== 'function') return;
+    var seq = wordMenuState.seq;
     window.Otzaria
       .call('reader.getSelection')
       .then(function (res) {
         var data = NS.unwrap(res, 'reader.getSelection');
-        if (data && (data.text || data.selectedText)) {
+        // A selection event that arrived meanwhile is newer than this answer.
+        if (seq === wordMenuState.seq && data && (data.text || data.selectedText)) {
           refreshWordMenu(data, ++wordMenuState.seq);
         }
       })
       ['catch'](function () {
-        // No selection to adopt; the entry stays hidden until one is made.
+        // No selection to adopt; the item stays hidden until one is made.
       });
   }
 
   // ---- word analysis pages --------------------------------------------------
 
   /**
-   * The "Analyse word in English" context-menu action. With a single word to
+   * The word item's context-menu action. With a single word to
    * analyse it opens a word page and searches the whole current text; with no
    * usable word (nothing selected, or no text open) it falls back to exactly
    * what "Translate selected passage" does.
@@ -921,9 +933,9 @@
     var page = createPage('word');
     page.kind = 'word';
     page.wordInfo = wordInfo;
-    // A word-submenu click carries the chosen rendering in its param. Trust
+    // A word item click carries the chosen rendering in its param. Trust
     // it only when it was computed for the word actually selected (the
-    // submenu entries can be stale if the selection moved on since).
+    // menu label can be stale if the selection moved on since).
     page.wordSelectedCandidate = null;
     var param = payload && payload.param;
     if (
@@ -991,10 +1003,12 @@
         var book = state.manifest.books[resolved.work];
         page.bookKey = resolved.work;
         page.book = book;
-        return NS.Data.book(book.chunk).then(function (chunk) {
+        return Promise.all([NS.Data.book(book.chunk), readerLine(req, hint)]).then(function (got) {
+          var chunk = got[0];
           if (token !== page.token || !pageById(page.id)) return null;
           var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
           var result = NS.WordAnalysis.analyse(book, chunk, page.wordInfo, {
+            line: got[1],
             preferredUnit: parsed ? parsed.chapter : null,
             selectedCandidate: page.wordSelectedCandidate,
           });
@@ -1262,6 +1276,7 @@
         .then(function (m) {
           if (!m) return;
           state.manifest = m;
+          wordMenuState.cache = {};
           NS.setPackInfo(m);
           return reloadPages().then(function () {
             if (!state.pages.some(function (page) { return !!page.req; })) return openDefault();
@@ -1274,6 +1289,7 @@
       NS.Data.useBundled()
         .then(function (m) {
           state.manifest = m;
+          wordMenuState.cache = {};
           NS.setPackInfo(m);
           return reloadPages().then(function () {
             if (!state.pages.some(function (page) { return !!page.req; })) return openDefault();

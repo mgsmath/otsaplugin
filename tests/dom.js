@@ -15,6 +15,13 @@ function datasetKey(attribute) {
   return attribute.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+/** A browser's childNodes is a NodeList, which has no slice(). */
+function nodeList() {
+  const list = [];
+  list.slice = undefined;
+  return list;
+}
+
 class ClassList {
   constructor(el) {
     this.el = el;
@@ -43,7 +50,7 @@ class ClassList {
 class Node {
   constructor(tag) {
     this.tagName = String(tag || '').toUpperCase();
-    this.childNodes = [];
+    this.childNodes = nodeList();
     this.parentNode = null;
     this.attributes = {};
     // A real element's dataset *is* its data-* attributes in both directions:
@@ -122,7 +129,7 @@ class Node {
     (this.listeners[type] || []).forEach((fn) => fn(ev || { preventDefault() {}, target: this }));
   }
   set textContent(v) {
-    this.childNodes = [];
+    this.childNodes = nodeList();
     this._text = v === null || v === undefined ? '' : String(v);
   }
   get textContent() {

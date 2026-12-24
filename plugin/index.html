@@ -64,13 +64,15 @@
               <option value="english-first">English on the left</option>
             </select>
           </label>
-          <div class="row stack">
-            <span>Translation data</span>
-            <p class="note" id="pack-info"></p>
-            <div class="btn-row full-only">
-              <button type="button" class="btn" id="opt-import">Load an extended .otzenpack library</button>
-              <button type="button" class="btn" id="opt-bundled">Use the built-in library</button>
+          <div class="row stack library-settings">
+            <strong id="libraries-label">Translation libraries</strong>
+            <p class="note" id="pack-info" aria-live="polite"></p>
+            <p class="note">If two checked libraries contain the same book, the higher one in the list is used for that book.</p>
+            <ul class="library-list" id="library-list" aria-labelledby="libraries-label"></ul>
+            <div class="btn-row">
+              <button type="button" class="btn" id="opt-import">Add .otzenpack library</button>
             </div>
+            <p class="note library-message" id="library-message" role="status"></p>
           </div>
           <p class="note">
             With this on, a new page or a translated passage opens beside the reader in Otzaria’s own split view: the reader on the left, English on the right. A reader already beside the plugin is reused when it shows the same text; for another text, the page opens without a reader. The page that opens when the plugin starts does not split.

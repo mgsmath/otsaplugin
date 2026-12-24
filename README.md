@@ -4,6 +4,22 @@ An offline Otzaria plugin that displays available English translations alongside
 texts in the reader. The plugin interface is always English and left-to-right,
 regardless of Otzaria's language setting; Hebrew source text remains right-to-left.
 
+## Install in Otzaria
+
+You'll need Otzaria 0.9.97 or later. Open the [latest release](https://github.com/mgsmath/otsaplugin/releases/latest),
+look under **Assets**, and choose one `.otzplugin` file:
+
+| Edition | Which file to download | English text included |
+| --- | --- | --- |
+| **Full** | `otsaplugin-v<version>.otzplugin` (without `-lite`) | Tanakh, Mishnah and Talmud, plus Halakhah, Musar, Siddur and more commentaries. |
+| **English Lite** | `otsaplugin-v<version>-lite.otzplugin` | Tanakh, Mishnah and Talmud only. Same reading tools, smaller download. |
+
+In Otzaria, go to **Settings → Plugins → Install from file** and select the file
+you downloaded. Then open **English** (or **English Lite**) in the reader.
+
+**One file is enough.** Full already includes the extended library. You don't
+need the separate `.otzenpack` file, and Lite can't import it.
+
 ## Reader features
 
 - Five reading layouts: English only, **side by side**, interleaved, flowing,
@@ -56,32 +72,11 @@ regardless of Otzaria's language setting; Hebrew source text remains right-to-le
 
 ## Text coverage
 
-The build recursively scans all English-bearing works under the Sefaria export's
-Tanakh, Mishnah, Talmud, Halakhah, Musar and Liturgy/Siddur sections. This includes Bavli and
-Yerushalmi, nested Tanakh and Mishnah commentaries, Mishneh Torah/Rambam,
-Mishnah Berurah, and other Halakhah/Musar texts where eligible English versions
-exist.
-
-`build/build_all.sh` produces:
-
-1. A compact built-in library covering the Tanakh, Mishnah and Talmud sections.
-2. `dist/otsaplugin-extended.otzenpack`, an importable expanded library with the
-   Halakhah, Musar, Siddur (Liturgy/Siddur) and nested commentary texts as well.
-3. `dist/otsaplugin.otzplugin`, the default plugin with the compact library built in.
-4. `dist/otsaplugin-lite.otzplugin`, **English Lite**: the same plugin with only the
-   compact library. It has its own plugin id, so it installs alongside the default
-   one, and its Settings have no extended-library controls.
-
-Install the plugin, then open **Settings → Translation data → Load an extended
-.otzenpack library** and select the expanded file to use the full library. A text
-can only be translated when an English version exists in the export and is
-available for redistribution; missing text is reported simply as unavailable.
-
-The reader UI no longer has a source/licence browser or per-passage source list.
-The build still filters translations and retains their source metadata internally
-so the distributed data is not assembled from versions that are unknown or not
-cleared for redistribution. Detailed build reports remain in `reports/` for
-maintainers.
+Both editions work offline once installed and only show English where a
+translation is available for redistribution. Coverage varies by book and
+passage. In Full, the additional texts include works such as Mishneh Torah
+(Rambam), Mishnah Berurah and Siddur, as well as more nested commentaries.
+See [coverage and source reports](reports/) for build details.
 
 ## Build, test, pack
 
@@ -113,20 +108,9 @@ Generated `plugin/data/`, `dist/`, and the local export checkout are gitignored.
 
 ## Releases
 
-Merging a pull request into `main` builds both libraries and publishes a
-[GitHub release](https://github.com/mgsmath/otsaplugin/releases) with them.
-Version numbers come from the repository's tags: the first release keeps the
-version `plugin/manifest.json` already declares, and every release after that
-bumps the patch component by one (`v1.1.0`, `v1.1.1`, … `v1.1.9`, `v1.1.10`).
-The chosen number is stamped into the manifest and that one-line bump is
-committed back to `main`, so the repository always shows the released version.
-
-Nothing is published unless the build succeeded **and** the official Otzaria
-plugin validator passes with `--fail-on-warnings` — a merge that breaks either
-costs a failed job, not a broken release. Assets are the `.otzplugin`, the
-extended `.otzenpack`, both report sets and their checksums; the release body is
-read back out of the build that produced it. **Actions → Release → Run
-workflow** cuts one by hand. Details: [docs/RELEASES.md](docs/RELEASES.md).
+For a manual release, use **Actions → Release → Run workflow** on `main`.
+[GitHub Releases](https://github.com/mgsmath/otsaplugin/releases) lists the
+published builds. See [docs/RELEASES.md](docs/RELEASES.md) for the release setup.
 
 ## Split view note
 
@@ -153,7 +137,7 @@ the same beside the reader as anywhere else.
 ## Project layout
 
 ```text
-.github/  the release workflow: merged PR -> build -> validator -> release
+.github/  the release workflow
 build/    Sefaria export pipeline, recursive category discovery, pack writers,
           export fetch, versioning and release notes
 plugin/   the Otzaria plugin UI, runtime, styles and manifest

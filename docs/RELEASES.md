@@ -48,17 +48,17 @@ next merge simply tries again with the same version number.
 
 | Asset | What it is |
 |---|---|
-| `otsaplugin-v1.1.N.otzplugin` | the installable plugin, with the compact library built in |
-| `otsaplugin-v1.1.N-extended.otzenpack` | the extended library (Halakhah, Musar, nested commentaries), imported from the plugin's Settings panel |
+| `otsaplugin-v1.1.N.otzplugin` | Full, with the extended library built in |
+| `otsaplugin-v1.1.N-lite.otzplugin` | English Lite, with the compact library built in |
+| `otsaplugin-v1.1.N-extended.otzenpack` | optional add-on with only the books not bundled with English Lite |
 | `otsaplugin-v1.1.N-reports.zip` | coverage, licence, merge-fidelity and size reports for the compact library |
 | `otsaplugin-v1.1.N-extended-reports.zip` | the same reports for the extended library |
 | `SHA256SUMS.txt` | SHA-256 of every asset above |
 | *Source code (zip / tar.gz)* | this repository at the release tag, added by GitHub itself |
 
-The generated compact data pack is **not** attached separately: the
-`.otzplugin` already carries it as `data/*.js`, and at this scope the duplicate
-would be hundreds of megabytes. The extended library travels as the
-`.otzenpack`, which is the form the plugin imports.
+Both editions include their built-in data and support optional imports in
+**Settings → Translation libraries**. The release add-on excludes every work
+key in the Lite manifest. Full already includes the add-on's books.
 
 GitHub caps a single release asset at 2 GB and the `.otzenpack` is uncompressed,
 so the job measures it: over the cap it publishes the release without that one
@@ -126,7 +126,7 @@ requests and manual runs.
 | *Fetch the Sefaria export* fails after its retries | GitHub could not serve the pinned blobs. Re-run — the audit means only what is missing gets fetched. The script fetches one root at a time with a transfer-rate floor for exactly this reason. |
 | *Fetch the Sefaria export* fails with "*N* file(s) the pipeline reads are missing" | The audit compared the pinned tree with the disk and found a hole — an interrupted blob fetch, or a cache restored half-written. Re-run; it fetches only what is missing. It reads `git ls-files -z`, because git C-quotes any path holding a non-ASCII byte and 301 of the export's translations are named in German, Catalan, Romanian or Hebrew: handed a quoted path, `os.path.exists()` says no, and a complete checkout looks incomplete. `tests/run_tests.js` guards that. |
 | *Validate* warns "could not fetch the validator" | The validator repo was unreachable, so validation was skipped and the release still went out. Re-validate locally with `node …/cli.js plugin --fail-on-warnings`. |
-| Release has no `.otzenpack` | It came out over GitHub's 2 GB asset cap; the log and the release body both say so. Build it locally with `./build/build_all.sh`. |
+| Release has no `.otzenpack` | Check the build log: either no additional works remained after excluding Lite's books, or the add-on exceeded GitHub's asset cap. |
 | No release after merging | The workflow only runs from `main`. If the merged pull request was the one that added it, press **Run workflow** once. Also confirm the job was not skipped: it ignores pull requests closed without merging. |
 | Reports in the repo differ from the ones on the release | Expected. The job regenerates `reports/` from the pinned export and attaches them; it commits only `plugin/manifest.json`. |
 

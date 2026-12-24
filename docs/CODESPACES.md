@@ -51,48 +51,24 @@ enters the repository history.
 ./build/build_all.sh
 ```
 
-The build creates two libraries:
+The build produces:
 
-1. A compact built-in plugin library with the full Tanakh, Mishnah and Talmud
-   export sections, subject to available English text.
-2. `dist/otsaplugin-extended.otzenpack`, a separately importable library that
-   also includes English text from Halakhah (including Mishneh Torah/Rambam and
-   Mishnah Berurah), Musar, and nested commentaries where the export has usable
-   English text.
+- `dist/otsaplugin.otzplugin`: Full, with the extended library built in.
+- `dist/otsaplugin-lite.otzplugin`: English Lite, with Tanakh, Mishnah and
+  Talmud built in.
+- `dist/otsaplugin-extended.otzenpack`: the optional add-on. It contains
+  only works that are in Full and not already bundled with English Lite.
 
-The extended library is kept outside the `.otzplugin` archive so large sets of
-commentaries do not run into the app store's plugin-size limits. After installing
-the plugin, open **Settings → Translation data → Load an extended .otzenpack
-library** and choose the generated file.
-
-`build/build_all.sh` runs the equivalent of:
+To regenerate the optional add-on from the two manifests after building:
 
 ```sh
-# Compact built-in data: every eligible work under Tanakh, Mishnah and Talmud.
-python3 build/pipeline.py --export-root ref/Sefaria-Export-Archive \
-  --out dist/pack --plugin-data plugin/data --reports reports \
-  --stages tanakh,mishnah,talmud --policy open \
-  --commit 3f1013631fdfe452e953a93a2c5f921319e394ed --commit-date 2026-03-23
-
-# Complete import library: includes all supported export roots; no script wrappers.
-python3 build/pipeline.py --export-root ref/Sefaria-Export-Archive \
-  --out dist/extended-pack --reports dist/extended-reports \
-  --no-plugin-scripts --no-fidelity \
-  --stages tanakh,mishnah,talmud,halakhah,musar --policy open \
-  --commit 3f1013631fdfe452e953a93a2c5f921319e394ed --commit-date 2026-03-23
-python3 build/make_otzenpack.py \
-  --pack-dir dist/extended-pack --out dist/otsaplugin-extended.otzenpack
-
-python3 build/make_icon.py
-node tests/run_tests.js --export-root ref/Sefaria-Export-Archive
-python3 build/pack_plugin.py
+python3 build/make_otzenpack.py --pack-dir dist/extended-pack \
+  --exclude-manifest dist/pack/manifest.json \
+  --out dist/otsaplugin-extended.otzenpack
 ```
 
-The `open` build policy includes English versions that are cleared for
-redistribution. Books or passages with no eligible English text remain absent;
-the plugin displays a neutral “no translation available” message. The pipeline
-keeps the required source metadata internally and does not expose a credits or
-licence browser in the reader UI.
+The shipped build uses the same licence policy for both editions. Books or
+passages with no eligible English text remain absent.
 
 ## 4. Validate
 
@@ -110,13 +86,13 @@ It enforces the store's limits as well as the code — among them that the plugi
 
 ## 5. Download the plugin
 
-Download `dist/otsaplugin.otzplugin` from the Codespaces Explorer and install it in
-Otzaria (Settings → Plugins → install from file). The extended `.otzenpack` can be
-selected later from the plugin's Settings panel.
+Download one `.otzplugin` from the Codespaces Explorer and install it in
+Otzaria. Use Full for the extended library without a second download, or use
+English Lite and optionally add the `.otzenpack` under **Settings → Translation
+libraries** in the plugin. Both editions offer the same library checklist.
 
-Both files are attached to every
-[release](https://github.com/mgsmath/otsaplugin/releases), so a codespace build is
-only needed when you are changing the build itself — see [RELEASES.md](RELEASES.md).
+You can find packaged builds in [Releases](https://github.com/mgsmath/otsaplugin/releases).
+See [RELEASES.md](RELEASES.md) for the release files.
 
 ## Notes
 

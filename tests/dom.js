@@ -275,7 +275,8 @@ function makeFixture() {
     'opt-numbers',
     'opt-order',
     'opt-import',
-    'opt-bundled',
+    'library-list',
+    'library-message',
   ];
   // Created by the plugin itself (see js/app.js bindChrome): found by searching the tree.
   ids.forEach((id) => {

@@ -32,7 +32,10 @@ regardless of Otzaria's language setting; Hebrew source text remains right-to-le
     so an already-open menu has to be reopened to show the new label.
   - One Hebrew word may be answered with an English phrase ("Day of
     Atonement"). The answer is taken from the English of the line you are on;
-    the rest of the chapter only helps choose among its words.
+    the rest of the book only helps choose among its words: the passages
+    nearest your line first, up to 60. A rarely used form also counts its
+    prefixed and suffixed forms, and forms of one English word (wash, washes,
+    washing) count as one.
   - The match is statistical (the translation does not mark word pairs), so it
     can occasionally pick a neighbouring word.
   - **To keep the menu current while the plugin page is closed, allow the

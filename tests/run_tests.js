@@ -963,6 +963,34 @@ async function main() {
     eq(WA.analyse({}, chunk, info, { line: h[4] }).primary.text, 'earth');
     eq(WA.analyse({}, chunk, info, { line: h[0] }).primary.text, 'land');
   });
+  await test('forms of one English word count as one rendering', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['נטילת ידיים שחרית', 'נטילת ידיים לסעודה', 'נטילת ידיים לתפלה', 'נטילת ידיים כהלכה'];
+    const e = ['Washing at dawn.', 'He washes before bread.', 'One who washed may pray.', 'To wash properly.'];
+    for (let i = 0; i < 20; i++) { h.push('דבר אחר'); e.push('Something else entirely.'); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    const result = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'נטילת' }, {}), { line: h[0] });
+    // Worded as the reader's own line has it.
+    eq(result.primary.label, 'Washing');
+    eq(WA.passagesFor(result.analysed, result.primary.text).length, 4);
+  });
+  await test('a rarely used form also draws on its prefixed forms', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['כמטחוי קשת ישבה', 'הקשת נראתה בענן', 'את קשתי נתתי', 'ראיתי את הקשת'];
+    const e = ['A bow-shot away sat the lad.', 'The bow appeared in the cloud.', 'My bow I have set.', 'I saw the bow.'];
+    const chunk = { units: [{ a: [1], h, e }] };
+    const result = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'קשת' }, {}), { line: h[0] });
+    eq(result.primary.text, 'bow');
+  });
+  await test('a neighbouring word’s translation is not claimed', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = [], e = [];
+    for (let i = 0; i < 4; i++) { h.push('ויברא אלהים את דבר' + 'אבגד'[i]); e.push('Elohim created ' + ['light', 'seas', 'birds', 'man'][i] + '.'); }
+    for (let i = 0; i < 20; i++) { h.push('ויאמר אלהים מלה'); e.push('Elohim spoke.'); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    const info = WA.wordFromPayload({ selectedText: 'ויברא' }, {});
+    eq(WA.analyse({}, chunk, info, { line: h[0] }).primary.text, 'created');
+  });
   await test('the menu reads the selected line from Otzaria', async () => {
     const e = loadPlugin({
       'reader.getSectionTextMap': () => ({ sourceText: 'ויאמר אלהים יהי אור ויהי אור' }),

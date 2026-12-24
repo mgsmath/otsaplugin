@@ -17,8 +17,15 @@ look under **Assets**, and choose one `.otzplugin` file:
 In Otzaria, go to **Settings → Plugins → Install from file** and select the file
 you downloaded. Then open **English** (or **English Lite**) in the reader.
 
-**One file is enough.** Full already includes the extended library. You don't
-need the separate `.otzenpack` file, and Lite can't import it.
+**One file is enough to get started.** Full already includes the extended
+library. English Lite users who want the extra books can download the optional
+`-extended.otzenpack` from Assets. It contains only books not already in Lite.
+
+In either edition, open **Settings → Translation libraries** to choose which
+libraries are active. The built-in sections are listed separately. To add a
+file, choose **Add .otzenpack library**, then leave it checked to use it. If two
+checked libraries include the same book, the higher entry supplies that book.
+Imported libraries can be reordered and always appear above built-in sections.
 
 ## Reader features
 

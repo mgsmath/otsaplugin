@@ -815,7 +815,21 @@
   }
 
   function onSelectionChangedForMenu(payload) {
-    refreshWordMenu(payload || {}, ++wordMenuState.seq);
+    var seq = ++wordMenuState.seq;
+    if (!state.background || !state.manifest) {
+      refreshWordMenu(payload || {}, seq);
+      return;
+    }
+    NS.Data.syncLibrarySettings().then(function (manifest) {
+      if (manifest) {
+        state.manifest = manifest;
+        wordMenuState.cache = {};
+      }
+    }, function (err) {
+      NS.log('Could not refresh translation libraries', err && err.code);
+    }).then(function () {
+      if (seq === wordMenuState.seq) refreshWordMenu(payload || {}, seq);
+    });
   }
 
   /** Recompute the word item for the selection in `payload`, now. */
@@ -1272,31 +1286,7 @@
       repaintActive();
     });
     on('opt-import', 'click', function () {
-      NS.Data.pickAndUsePack()
-        .then(function (m) {
-          if (!m) return;
-          state.manifest = m;
-          wordMenuState.cache = {};
-          NS.setPackInfo(m);
-          return reloadPages().then(function () {
-            if (!state.pages.some(function (page) { return !!page.req; })) return openDefault();
-          });
-        })['catch'](function (err) {
-          NS.setStatus(NS.t('טעינת קובץ הנתונים נכשלה') + ': ' + (err && err.message), 'error');
-        });
-    });
-    on('opt-bundled', 'click', function () {
-      NS.Data.useBundled()
-        .then(function (m) {
-          state.manifest = m;
-          wordMenuState.cache = {};
-          NS.setPackInfo(m);
-          return reloadPages().then(function () {
-            if (!state.pages.some(function (page) { return !!page.req; })) return openDefault();
-          });
-        })['catch'](function (err) {
-          NS.setStatus(NS.t('טעינת הנתונים נכשלה') + ': ' + (err && err.message), 'error');
-        });
+      changeLibraries(function () { return NS.Data.pickLibrary(); });
     });
 
     // A short bar that does not fit is dragged rather than scrolled by a bar.
@@ -1413,13 +1403,96 @@
     if (s) s.textContent = subtitle || '';
   };
 
-  NS.setPackInfo = function (manifest) {
+  var librariesChanging = false;
+
+  function changeLibraries(action, focusRow, focusAction) {
+    if (librariesChanging) return;
+    librariesChanging = true;
+    var message = document.getElementById('library-message');
+    if (message) message.textContent = '';
+    action().then(function (manifest) {
+      if (!manifest) return;
+      state.manifest = manifest;
+      ++wordMenuState.seq;
+      initWordMenu();
+      return reloadPages().then(function () {
+        if (!state.pages.some(function (page) { return !!page.req; })) return openDefault();
+      });
+    }).catch(function (err) {
+      if (message) message.textContent = err && err.message || 'Could not update the translation libraries.';
+    }).then(function () {
+      librariesChanging = false;
+      NS.setPackInfo(state.manifest, focusRow, focusAction);
+    });
+  }
+
+  NS.setPackInfo = function (manifest, focusRow, focusAction) {
     var node = document.getElementById('pack-info');
+    var list = document.getElementById('library-list');
     if (!node || !manifest) return;
-    node.textContent =
-      (NS.Data.mode() === 'imported' ? NS.t('חבילה מיובאת') : NS.t('חבילה מובנית')) +
-      ' · ' +
-      manifest.stats.books + ' ' + NS.t('ספרים');
+    var count = manifest.stats.books;
+    node.textContent = count ? count + (count === 1 ? ' book available' : ' books available') :
+      'No books available. Check a library or add an .otzenpack.';
+    if (!list) return;
+    list.textContent = '';
+    var target = null;
+    NS.Data.rows().forEach(function (row) {
+      var match = focusRow && row.kind === focusRow.kind &&
+        (row.kind === 'built-in' ? row.group === focusRow.group : row.token === focusRow.token);
+      var item = document.createElement('li');
+      item.className = 'library-row';
+      var label = document.createElement('label');
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = row.enabled;
+      checkbox.addEventListener('change', function () {
+        var enabled = checkbox.checked;
+        checkbox.checked = row.enabled;
+        changeLibraries(function () { return NS.Data.setLibraryEnabled(row, enabled); }, row, 'enabled');
+      });
+      if (match && focusAction === 'enabled') target = checkbox;
+      label.appendChild(checkbox);
+      var name = document.createElement('span');
+      name.className = 'library-name';
+      name.textContent = row.name;
+      label.appendChild(name);
+      var badge = document.createElement('span');
+      badge.className = 'library-badge';
+      badge.textContent = row.kind === 'built-in' ? 'Built-in' : 'Otzenpack';
+      label.appendChild(badge);
+      if (row.books !== null || row.missing) {
+        var detail = document.createElement('span');
+        detail.className = 'library-count';
+        detail.textContent = row.missing ? 'Not available' : row.books + (row.books === 1 ? ' book' : ' books');
+        label.appendChild(detail);
+      }
+      item.appendChild(label);
+      if (row.kind === 'otzenpack') {
+        var actions = document.createElement('div');
+        actions.className = 'library-actions';
+        function button(name, id, fn, allowed) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.textContent = name;
+          b.setAttribute('aria-label', name + ': ' + row.name);
+          b.disabled = !allowed;
+          b.addEventListener('click', function () { changeLibraries(fn, row, id); });
+          if (match && focusAction === id) target = allowed ? b : checkbox;
+          actions.appendChild(b);
+        }
+        if (row.canMoveUp || row.canMoveDown) {
+          button('Move up', 'up', function () { return NS.Data.moveLibrary(row.token, -1); }, row.canMoveUp);
+          button('Move down', 'down', function () { return NS.Data.moveLibrary(row.token, 1); }, row.canMoveDown);
+        }
+        if (row.missing) button('Find file again', 'find', function () { return NS.Data.pickLibrary(row.token); }, true);
+        button('Remove', 'remove', function () { return NS.Data.removeLibrary(row.token); }, true);
+        item.appendChild(actions);
+      }
+      list.appendChild(item);
+    });
+    if (focusRow && !target) target = document.getElementById('opt-import');
+    if (target && target.focus) target.focus();
   };
 
   var noticeTimer = null;

@@ -159,8 +159,9 @@
     numbers: true,
     density: 'comfortable', // 'compact' | 'comfortable'
     fontScale: 1,
-    dataSource: 'bundled', // 'bundled' | 'imported'
-    importToken: null,
+    librarySources: null, // { builtinDisabled, imports }; null until configured
+    dataSource: 'bundled', // legacy single-library setting, migrated on boot
+    importToken: null, // legacy file token
   };
 
   NS.settings = Object.assign({}, NS.DEFAULTS);
@@ -185,14 +186,17 @@
   };
 
   var saveTimer = null;
+  NS.saveSettingsNow = function () {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    return window.Otzaria.call('storage.set', { key: 'settings', value: NS.settings }).then(function (res) {
+      return NS.unwrap(res, 'storage.set');
+    });
+  };
   NS.saveSettings = function () {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
-      window.Otzaria.call('storage.set', { key: 'settings', value: NS.settings })['catch'](
-        function (err) {
-          NS.log('settings save failed', err && err.code);
-        }
-      );
+      NS.saveSettingsNow().catch(function (err) { NS.log('settings save failed', err && err.code); });
     }, 150);
   };
 

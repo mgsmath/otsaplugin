@@ -1929,17 +1929,17 @@ async function main() {
     eq(data.rambam.schema, 'halakha');
     deepEq(data.rambam.sectionNames, ['Chapter', 'Halakhah']);
   });
-  await test('a bad imported library falls back to the built-in library once', async () => {
+  await test('an invalid newly selected library leaves the active catalogue and settings alone', async () => {
     const e = loadPlugin({
       'fs.pickUserFile': () => ({ token: 'bad-pack-token' }),
       'fs.resolveFileUrl': () => ({ __error: true, code: 'error.file_not_found', message: 'missing file' }),
-      'storage.set': () => null,
     }, { fixture: true });
-    const manifest = await e.NS.Data.pickAndUsePack();
-    eq(manifest.formatVersion, 1);
-    eq(manifest.stats.books, fixtureManifest.stats.books);
-    eq(e.NS.Data.mode(), 'bundled');
-    eq(e.NS.settings.dataSource, 'bundled');
+    const manifest = await e.NS.Data.init();
+    let error;
+    try { await e.NS.Data.pickLibrary(); } catch (err) { error = err; }
+    assert(error && error.message === 'missing file', 'file error is reported');
+    eq(await e.NS.Data.manifest(), manifest, 'the previous catalogue is still active');
+    eq(e.NS.settings.librarySources, null, 'the invalid selection is never saved');
   });
   await test('.otzenpack ranges round-trip and import through the plugin data loader', async () => {
     const data = python('otzenpack', {});
@@ -1963,12 +1963,176 @@ async function main() {
       const buffer = part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength);
       return Promise.resolve({ ok: true, status: 206, arrayBuffer: () => Promise.resolve(buffer) });
     };
-    const imported = await e.NS.Data.pickAndUsePack();
+    const imported = await e.NS.Data.pickLibrary();
     eq(imported.formatVersion, 1);
-    eq(e.NS.Data.mode(), 'imported');
+    eq(e.NS.Data.rows()[0].kind, 'otzenpack');
     const chunk = await e.NS.Data.book('Test');
     eq(chunk.book, 'Test');
     eq(chunk.units[0].e[0], 'A test.');
+  });
+
+  function localOtzenpack(works, version = 1) {
+    const parts = [];
+    const books = {};
+    const titleIndex = {};
+    const sources = [{ id: 0, title: works[0][2], license: 'CC0' }];
+    const index = { manifest: null, chunks: {} };
+    let offset = 0;
+    function record(value) {
+      const bytes = Buffer.from(JSON.stringify(value));
+      const entry = { offset, length: bytes.length };
+      offset += bytes.length;
+      parts.push(bytes);
+      return entry;
+    }
+    for (const [key, title, source, stage, chunk] of works) {
+      books[key] = { he: title, chunk, schema: 'verse', stage, n: 1, src: [0] };
+      titleIndex[title] = key;
+      index.chunks[chunk] = record({ book: key, units: [{ a: [1], e: [source], p: [[1, 0]] }] });
+    }
+    index.manifest = record({ formatVersion: version, books, titleIndex, sources });
+    const table = Buffer.from(JSON.stringify(index));
+    parts.push(table, Buffer.from(String(table.length).padStart(12, '0')));
+    return Buffer.concat(parts);
+  }
+
+  function libraryEnvironment(fixture, opts = {}) {
+    const { files, storage } = fixture;
+    const e = loadPlugin({
+      'storage.get': ({ key }) => storage[key],
+      'storage.set': ({ key, value }) => { storage[key] = JSON.parse(JSON.stringify(value)); return true; },
+      'fs.pickUserFile': () => fixture.selection ? { token: fixture.selection, name: fixture.selection + '.otzenpack' } : { cancelled: true },
+      'fs.resolveFileUrl': ({ token }) => files[token] ?
+        { url: 'http://127.0.0.1:1/' + token, size: files[token].length, name: token + '.otzenpack' } :
+        { __error: true, code: 'error.not_found', message: 'missing file' },
+    }, Object.assign({ fixture: true }, opts));
+    e.sandbox.fetch = (url, { headers }) => {
+      const token = url.slice(url.lastIndexOf('/') + 1);
+      assert(files[token], 'resolved to an existing local file');
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(headers.Range);
+      const part = files[token].subarray(Number(start), Number(end) + 1);
+      return Promise.resolve({ status: 206, arrayBuffer: () => Promise.resolve(part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength)) });
+    };
+    return e;
+  }
+
+  await test('libraries combine by work; order wins overlap, with separate file caches and a built-in fallback', async () => {
+    const fixture = {
+      files: {
+        halakhah: localOtzenpack([['Genesis', 'בראשית', 'Genesis from Halakhah', 'tanakh', 'same'], ['Law', 'הלכה', 'Law', 'halakhah', 'unique']]),
+        musar: localOtzenpack([['Genesis', 'בראשית', 'Genesis from Musar', 'tanakh', 'same'], ['Ethics', 'מוסר', 'Ethics', 'musar', 'unique']]),
+      }, storage: {}, selection: 'halakhah',
+    };
+    const e = libraryEnvironment(fixture);
+    await boot(e);
+    const before = (await e.NS.Data.manifest()).stats.books;
+    await e.NS.Data.pickLibrary();
+    fixture.selection = 'musar';
+    const m = await e.NS.Data.pickLibrary();
+    eq(m.stats.books, before + 2, 'repeated work is counted once');
+    eq((await e.NS.Data.book('Genesis')).units[0].e[0], 'Genesis from Musar');
+    eq((await e.NS.Data.book('Law')).units[0].e[0], 'Law');
+    eq((await e.NS.Data.book('Ethics')).units[0].e[0], 'Ethics', 'chunk names are scoped to their file');
+    const law = await e.NS.Data.book('Law');
+    const ethics = await e.NS.Data.book('Ethics');
+    eq(m.sources[law.units[0].p[0][1]].title, 'Genesis from Halakhah', 'provenance references the correct pack');
+    eq(m.sources[ethics.units[0].p[0][1]].title, 'Genesis from Musar', 'source ID 0 can be reused by a different pack');
+    assert(Array.isArray(m.titleIndex['ברכות']), 'the distinct Mishnah and Bavli titles are still ambiguous');
+    await e.NS.Data.moveLibrary('halakhah', -1);
+    eq((await e.NS.Data.book('Genesis')).units[0].e[0], 'Genesis from Halakhah');
+    let row = e.NS.Data.rows().find((r) => r.token === 'halakhah');
+    await e.NS.Data.setLibraryEnabled(row, false);
+    eq((await e.NS.Data.book('Genesis')).units[0].e[0], 'Genesis from Musar');
+    await e.NS.Data.removeLibrary('musar');
+    assert((await e.NS.Data.book('Genesis')).units[0].e[0].startsWith('In the beginning'), 'built-in is the fallback for an absent or unchecked work');
+    row = e.NS.Data.rows().find((r) => r.group === 'tanakh');
+    await e.NS.Data.setLibraryEnabled(row, false);
+    assert(!(await e.NS.Data.manifest()).books.Genesis, 'unchecked built-in category is excluded');
+    assert((await e.NS.Data.manifest()).books.Berakhot, 'other built-in categories remain');
+    for (const r of e.NS.Data.rows()) { if (r.enabled) await e.NS.Data.setLibraryEnabled(r, false); }
+    eq((await e.NS.Data.manifest()).stats.books, 0, 'no checked libraries is a supported state');
+  });
+
+  await test('saved order and checked rows survive restart; a missing pack stays repairable', async () => {
+    const fixture = { files: {
+      old: localOtzenpack([['Law', 'הלכה', 'From old file', 'halakhah', 'law']]),
+      newer: localOtzenpack([['Law', 'הלכה', 'From a replacement', 'halakhah', 'law']]),
+    }, storage: { settings: { dataSource: 'imported', importToken: 'old' } }, selection: null };
+    const e = libraryEnvironment(fixture);
+    await boot(e);
+    eq(e.NS.Data.rows()[0].token, 'old', 'migrated one previously selected token');
+    eq((await e.NS.Data.book('Law')).units[0].e[0], 'From old file');
+    const tanakh = e.NS.Data.rows().find((row) => row.group === 'tanakh');
+    await e.NS.Data.setLibraryEnabled(tanakh, false);
+    await new Promise((r) => setTimeout(r, 180));
+    delete fixture.files.old;
+    const restarted = libraryEnvironment(fixture);
+    await boot(restarted);
+    assert(!restarted.NS.Data.rows().find((r) => r.group === 'tanakh').enabled, 'the built-in checkbox choice survived');
+    assert(restarted.NS.Data.rows()[0].missing, 'missing row was retained');
+    assert((await restarted.NS.Data.manifest()).books.Berakhot, 'missing import does not disable other books');
+    fixture.selection = 'newer';
+    await restarted.NS.Data.pickLibrary('old');
+    eq(restarted.NS.Data.rows()[0].token, 'newer', 'the new token replaced the missing row');
+    eq((await restarted.NS.Data.book('Law')).units[0].e[0], 'From a replacement');
+    eq(restarted.NS.Data.rows().filter((r) => r.kind === 'otzenpack').length, 1);
+  });
+
+  await test('the library checklist shows source badges; an unsupported file does not replace the chosen library', async () => {
+    const fixture = { files: {
+      first: localOtzenpack([['Law', 'הלכה', 'Kept translation', 'halakhah', 'law']]),
+      invalid: localOtzenpack([['Law', 'הלכה', 'Not used', 'halakhah', 'law']], 99),
+    }, storage: {}, selection: 'first' };
+    const e = libraryEnvironment(fixture);
+    await boot(e);
+    const d = e.fixture.document;
+    d.getElementById('opt-import').dispatch('click');
+    await new Promise((r) => setTimeout(r, 30));
+    const rows = d.getElementById('library-list');
+    assert(rows.textContent.includes('first.otzenpack') && rows.textContent.includes('Otzenpack'), 'file row carries its source badge');
+    assert(rows.textContent.includes('Tanakh') && rows.textContent.includes('Built-in'), 'bundled subjects are separate rows');
+    fixture.selection = 'invalid';
+    d.getElementById('opt-import').dispatch('click');
+    await new Promise((r) => setTimeout(r, 30));
+    assert(d.getElementById('library-message').textContent.includes('unsupported format'), 'invalid format is reported in Settings');
+    assert(!rows.textContent.includes('invalid.otzenpack'), 'invalid file was not added');
+    eq((await e.NS.Data.book('Law')).units[0].e[0], 'Kept translation');
+  });
+
+  await test('a foreground library change reaches a running background instance without reloading', async () => {
+    const fixture = { files: { extra: localOtzenpack([['Law', 'הלכה', 'From another pack', 'halakhah', 'law']]) },
+      storage: {}, selection: 'extra' };
+    const foreground = libraryEnvironment(fixture);
+    const background = libraryEnvironment(fixture);
+    await boot(foreground);
+    await boot(background, { app: { version: '0.9.99', runMode: 'background' } });
+    assert(!(await background.NS.Data.manifest()).books.Law);
+    await foreground.NS.Data.pickLibrary();
+    await background.NS.Data.syncLibrarySettings();
+    eq((await background.NS.Data.book('Law')).units[0].e[0], 'From another pack');
+    eq(await background.NS.Data.syncLibrarySettings(), null, 'unchanged choices are not reapplied');
+  });
+
+  await test('a failed storage write leaves the previous library choice active', async () => {
+    const e = loadPlugin({ 'storage.set': () => ({ __error: true, code: 'error.permission_denied' }) }, { fixture: true });
+    const before = await e.NS.Data.init();
+    let failure;
+    try { await e.NS.Data.setLibraryEnabled(e.NS.Data.rows().find((r) => r.group === 'tanakh'), false); }
+    catch (err) { failure = err; }
+    assert(failure && failure.message.includes('Could not save'));
+    eq(await e.NS.Data.manifest(), before);
+    eq(e.NS.settings.librarySources, null);
+  });
+
+  await test('optional release otzenpack removes exactly Lite works, including overlap in the same subject', () => {
+    const data = python('otzenpack_addon', {});
+    deepEq(data.books, ['Bavli Extra', 'Mishnah Berakhot', 'Law']);
+    deepEq(data.chunks, ['Bavli_Extra', 'Law', 'Mishnah_Berakhot']);
+    deepEq(data.aliases, { 'ברכות': 'Mishnah Berakhot', 'הלכה': 'Law' });
+    eq(data.stats.books, 3);
+    eq(data.stats.segments, 3);
+    deepEq(data.sourceCounts, [{ id: 7, books: 3, segments: 3 }]);
+    eq(data.emptyAddonOmitted, true, 'when all works are excluded, there is no empty download');
   });
 
   // ---- Export fetch audit (build/fetch_export.sh) -------------------------
@@ -2066,7 +2230,7 @@ async function main() {
         'import sys, json, zipfile; z = zipfile.ZipFile(sys.argv[1]); m = json.loads(z.read("manifest.json"));' +
         'h = z.read("index.html").decode("utf-8");' +
         'print(json.dumps({"id": m["id"], "name": m["name"], "tab": m["contributes"]["toolTab"]["title"],' +
-        '"items": len(m["contributes"]["startup"]["contextMenuItems"]), "lite": "edition-lite" in h,' +
+        '"items": len(m["contributes"]["startup"]["contextMenuItems"]), "lite": "edition-lite" in h, "checklist": "library-list" in h and "full-only" not in h,' +
         '"files": sorted(z.namelist()), "perms": m["permissions"]}))';
       // Pack a data-free copy of the plugin: a built plugin/data (hundreds of
       // MB after a local build) must not change what this test measures, and
@@ -2090,7 +2254,10 @@ async function main() {
       eq(l.id, 'org.sefaria.otzaria-english-lite', 'lite has its own id, so both install side by side');
       eq(l.name, 'English Lite');
       eq(l.tab, 'English Lite', 'lite tab is named Lite');
-      eq(l.lite, true, 'lite body is marked for the compact-only UI');
+      eq(l.lite, true, 'Lite still stages its own variant');
+      assert(f.checklist && l.checklist, 'both editions ship the same visible checklist');
+      assert(l.perms.includes('fs.user_files.read'), 'Lite can read user-selected libraries');
+      assert(!l.perms.includes('plugin.storage.read') && !l.perms.includes('plugin.storage.write'), 'Otzaria 0.9.97+ grants plugin storage without redeclaration');
       eq(l.items, 2, 'lite: translate + word-analysis context-menu items');
       deepEq(l.files, f.files, 'same code and data, only the manifest and body marker differ');
       deepEq(l.perms, f.perms, 'same permissions');
@@ -2101,13 +2268,6 @@ async function main() {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  await test('the Lite UI hides the extended-library controls', () => {
-    const css = fs.readFileSync(path.join(PLUGIN, 'css', 'plugin.css'), 'utf8');
-    assert(/\.edition-lite \.full-only\s*\{\s*display:\s*none/.test(css), 'lite hides .full-only');
-    const html = fs.readFileSync(path.join(PLUGIN, 'index.html'), 'utf8');
-    assert(/class="btn-row full-only"/.test(html), 'the import controls are marked full-only');
   });
 
   // ---- Summary ------------------------------------------------------------

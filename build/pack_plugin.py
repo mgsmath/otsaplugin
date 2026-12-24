@@ -44,13 +44,10 @@ def collect(plugin_dir: str):
 # Editions
 # ---------------------------------------------------------------------------
 #
-# ``full`` is the plugin as it lives in plugin/: the compact library is built in
-# and the extended .otzenpack is imported separately from Settings.
-#
-# ``lite`` is the same code with only the compact library. It is a different
-# plugin to Otzaria (its own id and name, so both can be installed side by side),
-# and its Settings panel has no extended-library controls. It is staged into a
-# temporary copy, so plugin/ itself never changes.
+# The release build supplies the extended library to ``full`` via --data-dir.
+# ``lite`` bundles only the compact library. Both use the same library checklist
+# and support optional .otzenpack imports. Lite has its own id and name so the
+# two editions can be installed side by side. Staging keeps plugin/ unchanged.
 
 EDITIONS = ("full", "lite")
 

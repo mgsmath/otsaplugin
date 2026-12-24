@@ -398,6 +398,43 @@ def case_otzenpack(args):
         }
 
 
+def case_otzenpack_addon(args):
+    import tempfile
+    from pathlib import Path
+    from build.make_otzenpack import build_otzenpack
+
+    with tempfile.TemporaryDirectory() as root:
+        p = Path(root)
+        chunks = p / "chunks"
+        chunks.mkdir()
+        books = {
+            "Bavli Berakhot": {"chunk": "Bavli_Berakhot", "stage": "talmud", "n": 1, "src": [2]},
+            "Bavli Extra": {"chunk": "Bavli_Extra", "stage": "talmud", "n": 1, "src": [7]},
+            "Mishnah Berakhot": {"chunk": "Mishnah_Berakhot", "stage": "mishnah", "n": 1, "src": [7]},
+            "Law": {"chunk": "Law", "stage": "halakhah", "n": 1, "src": [7]},
+        }
+        manifest = {
+            "formatVersion": 1, "books": books, "stages": ["talmud", "mishnah", "halakhah"],
+            "titleIndex": {"ברכות": ["Bavli Berakhot", "Mishnah Berakhot"], "הלכה": "Law"},
+            "sources": [{"id": 2, "books": 1, "segments": 1}, {"id": 7, "books": 4, "segments": 10}],
+        }
+        for key, book in books.items():
+            (chunks / (book["chunk"] + ".json")).write_text(json.dumps({
+                "book": key, "units": [{"a": [1], "e": [key], "p": [[1, book["src"][0]]]}],
+            }), encoding="utf-8")
+        (p / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        lite = p / "lite.json"
+        lite.write_text(json.dumps({"formatVersion": 1, "books": {"Bavli Berakhot": books["Bavli Berakhot"]}}), encoding="utf-8")
+        output = p / "extra.otzenpack"
+        build_otzenpack(str(p), str(output), str(lite))
+        payload = output.read_bytes()
+        footer = int(payload[-12:]); index = json.loads(payload[-12-footer:-12]); entry = index["manifest"]
+        found = json.loads(payload[entry["offset"]:entry["offset"] + entry["length"]])
+        build_otzenpack(str(p), str(output), str(p / "manifest.json"))
+        return {"books": list(found["books"]), "chunks": sorted(index["chunks"]), "aliases": found["titleIndex"],
+                "stats": found["stats"], "sourceCounts": found["sources"], "emptyAddonOmitted": not output.exists()}
+
+
 def case_merge_fidelity(args):
     """Re-derive Sefaria's merge and compare against its own merged.json.
 
@@ -469,6 +506,7 @@ CASES = {
     "merge_tiers": case_merge_tiers,
     "pipeline_smoke": case_pipeline_smoke,
     "otzenpack": case_otzenpack,
+    "otzenpack_addon": case_otzenpack_addon,
     "merge_fidelity": case_merge_fidelity,
 }
 

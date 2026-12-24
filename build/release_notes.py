@@ -110,11 +110,12 @@ def build_notes(args) -> str:
         f"Install: download **`{plugin_asset}`** below, then in Otzaria open "
         "**Settings → Plugins → install from file**."
     )
-    if zenpack_attached:
-        out.append("")
+    out.append("")
+    out.append("Full already includes the extended library. Both editions let you choose active libraries in Settings.")
+    if zenpack_attached and args.lite_plugin_asset:
         out.append(
-            f"For the full library also download **`{zenpack_asset}`** and choose "
-            "**Settings → Translation data → Load an extended .otzenpack library**."
+            f"For the books not bundled with English Lite, download **`{zenpack_asset}`** and choose "
+            "**Settings → Translation libraries → Add .otzenpack library** in the plugin."
         )
     out.append("")
     out.append("#### This build")
@@ -131,10 +132,10 @@ def build_notes(args) -> str:
     policy = pack.get("policy") or extended.get("policy")
     if policy:
         out.append(f"| Licence policy | `{policy}` |")
-    row = library_row("Compact library (built in)", pack)
+    row = library_row("English Lite built-in library", pack)
     if row:
         out.append(row)
-    row = library_row("Extended library (.otzenpack)", extended)
+    row = library_row("Full built-in library", extended)
     if row:
         out.append(row)
     if plugin_facts["entries"] is not None:
@@ -153,14 +154,14 @@ def build_notes(args) -> str:
     out.append("")
     out.append("#### Assets")
     out.append("")
-    out.append(f"- `{plugin_asset}` — the installable plugin, with the compact library built in.")
+    out.append(f"- `{plugin_asset}`: **Full**, with the extended library built in.")
     if args.lite_plugin_asset and args.lite_plugin and os.path.exists(args.lite_plugin):
         lite_name = os.path.basename(args.lite_plugin_asset)
-        out.append(f"- `{lite_name}` — **English Lite**, the same plugin with only the compact "
-                   "library and no extended-library import. Installs alongside the full plugin.")
+        out.append(f"- `{lite_name}`: **English Lite**, with the compact library built in and optional imports. "
+                   "Installs alongside Full.")
     if zenpack_attached:
-        out.append(f"- `{zenpack_asset}` — the extended library (Halakhah, Musar and nested "
-                   "commentaries), imported from the plugin's Settings panel.")
+        out.append(f"- `{zenpack_asset}`: optional add-on with only the books not bundled in English Lite. "
+                   "These books are already in Full.")
     elif os.path.exists(args.otzenpack):
         out.append(f"- *The extended `.otzenpack` was built ({human(os.path.getsize(args.otzenpack))}) "
                    "but is too large to attach — GitHub caps a release asset at 2 GB. Build it "

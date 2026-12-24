@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the compact plugin library plus a complete, separately importable library,
-# then package the full plugin and the compact-only Lite plugin.
+# Build the bundled libraries for Full and Lite, plus a separate .otzenpack
+# containing only the works that are not already bundled with Lite.
 #
 # Usage:
 #   build/build_all.sh [path-to-Sefaria-Export-Archive] [--no-tests]
@@ -81,8 +81,9 @@ python3 build/pipeline.py \
   --plugin-data dist/full-data --no-fidelity --stages "$ALL_STAGES" --policy include-nc \
   --commit "$COMMIT" --commit-date "$COMMIT_DATE"
 
-echo "==> [3/6] create range-readable extended .otzenpack"
-python3 build/make_otzenpack.py --pack-dir dist/extended-pack --out dist/otsaplugin-extended.otzenpack
+echo "==> [3/6] create range-readable .otzenpack for works not bundled with Lite"
+python3 build/make_otzenpack.py --pack-dir dist/extended-pack \
+  --exclude-manifest dist/pack/manifest.json --out dist/otsaplugin-extended.otzenpack
 
 echo "==> [4/6] icon"
 python3 build/make_icon.py
@@ -100,5 +101,5 @@ python3 build/pack_plugin.py --edition lite --out dist/otsaplugin-lite.otzplugin
 
 echo
 echo "Done. Install dist/otsaplugin.otzplugin in Otzaria (or dist/otsaplugin-lite.otzplugin for the compact-only Lite build)."
-echo "The full plugin already contains the extended library. dist/otsaplugin-extended.otzenpack"
-echo "is still written for users who import a library from Settings."
+echo "Full already includes the extended library. English Lite can add the optional"
+echo "dist/otsaplugin-extended.otzenpack in Settings under Translation libraries."

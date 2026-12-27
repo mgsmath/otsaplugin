@@ -180,7 +180,9 @@
     if (!html || kind === 'none') return result;
     if (kind === 'bold') {
       var r = runs(html);
-      var bold = r.bold.trim();
+      // A bracketed word inside the bold run is the translator's insertion
+      // ("the barrel [ dedanna ]"), not the rendering of a Hebrew word.
+      var bold = r.bold.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
       // A bold run that only labels the passage ("MISHNA:") is not a rendering.
       if (isLabel(bold)) return result;
       if (!bold || !r.plain.trim()) return result;

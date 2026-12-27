@@ -43,7 +43,7 @@
   WA.MAX_LISTED = 8;
   // The same floor for a passage long enough to be a paragraph rather than a
   // line, where co-occurrence is a weaker signal.
-  WA.MIN_ASSOCIATION_LONG = 0.45;
+  WA.MIN_ASSOCIATION_LONG = 0.55;
   // Minimum association (Dice coefficient, 0..1) between the Hebrew word and an
   // English word across the book's segments before it may be claimed. Raised
   // from 0.12: below this the pairing is a co-occurrence, not a rendering, and
@@ -1096,6 +1096,25 @@
     return { text: likely.form, label: likely.form, count: likely.n, words: 1, lexicon: true };
   }
 
+  /**
+   * Whether the rendering is really this word's: a neighbouring word of the
+   * same line that the book translates that way more often owns it, and this
+   * word is left alone rather than repeating the neighbour's gloss.
+   */
+  function ownsRendering(chunk, line, token, text) {
+    var lexicon = lexiconOf(chunk);
+    var mine = lexicon.tokens['k' + token];
+    var own = mine && mine.word === family(text) ? mine.p : 0;
+    if (own <= 0) return true;
+    var tokens = NS.hebrewTokens(line);
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i] === token) continue;
+      var other = lexicon.tokens['k' + tokens[i]];
+      if (other && other.word === family(text) && other.p > own) return false;
+    }
+    return true;
+  }
+
   /** The book's most likely English word for a Hebrew token, or null. */
   function bestRendering(chunk, token) {
     var lexicon = lexiconOf(chunk);
@@ -1386,6 +1405,9 @@
         if (grammatical && !carries(grammatical.text)) grammatical = null;
         var likely = grammatical || (WA.USE_LEXICON ? lexiconRendering(chunk, wordInfo.word) : null);
         if (likely && !carries(likely.text)) likely = null;
+        if (likely && lineText && !ownsRendering(chunk, pass.line[0].hebrew, wordInfo.word, likely.text)) {
+          likely = null;
+        }
         if (likely) {
           result.primary = likely;
           result.listing = [likely];

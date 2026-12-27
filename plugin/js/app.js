@@ -778,15 +778,37 @@
     return !!wordInfo.word && NS.normalizeHebrew(String(param.word || '')) === wordInfo.word;
   }
 
+  function hasEnglish(unit) {
+    var e = (unit && unit.e) || [];
+    for (var i = 0; i < e.length; i++) {
+      if (NS.safeText(e[i] || '').trim()) return true;
+    }
+    return false;
+  }
+
+  /** True when the pack translates any part of this work. */
   function chunkHasEnglish(chunk) {
     if (!chunk || !chunk.units) return false;
     for (var u = 0; u < chunk.units.length; u++) {
-      var e = chunk.units[u].e || [];
-      for (var i = 0; i < e.length; i++) {
-        if (NS.safeText(e[i] || '').trim()) return true;
-      }
+      if (hasEnglish(chunk.units[u])) return true;
     }
     return false;
+  }
+
+  App.unitHasEnglish = unitHasEnglish;
+
+  /**
+   * True when the pack translates the passage the reader is actually on.
+   *
+   * A work can be in the pack and still have nothing for this chapter or daf —
+   * a partial translation, or a section the edition skipped. Offering the word
+   * item there would promise an answer that does not exist.
+   */
+  function unitHasEnglish(chunk, parsed) {
+    if (!parsed) return chunkHasEnglish(chunk);
+    var unit = Ref.unitFor(chunk, parsed);
+    if (unit) return hasEnglish(unit);
+    return chunkHasEnglish(chunk);
   }
 
   /**
@@ -876,11 +898,13 @@
         return Promise.all([NS.Data.book(book.chunk), readerLine(req, hint)]).then(function (got) {
           var chunk = got[0];
           if (seq !== wordMenuState.seq) return;
-          if (!chunkHasEnglish(chunk)) {
+          var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
+          // No English for this passage: no item at all, rather than an item
+          // that opens a page saying there is none.
+          if (!unitHasEnglish(chunk, parsed)) {
             hideWordMenu();
             return;
           }
-          var parsed = req.ref ? Ref.parse(req.ref, book.schema) : null;
           var result = NS.WordAnalysis.analyse(book, chunk, wordInfo, {
             line: got[1],
             preferredUnit: parsed ? parsed.chapter : null,

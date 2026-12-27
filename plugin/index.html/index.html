@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html dir="ltr" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>English for Otzaria</title>
+    <link rel="stylesheet" href="css/plugin.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="app-shell">
+        <header class="topbar">
+          <div class="brand">
+            <h1>English translations</h1>
+            <span class="subtitle" id="bar-subtitle"></span>
+          </div>
+          <span class="bar-title" id="bar-title"></span>
+          <div class="topbar-actions drag-scroll" id="topbar-actions">
+            <button type="button" class="icon-btn" id="btn-reader" title="Open this text in the reader">
+              Reader
+            </button>
+            <button type="button" class="icon-btn" id="btn-follow" aria-pressed="false" title="Keep the active page in sync with the reader">
+              Follow reader
+            </button>
+            <button type="button" class="icon-btn" id="btn-options" title="Settings" aria-label="Settings">
+              <span aria-hidden="true">⚙</span>
+            </button>
+          </div>
+        </header>
+
+        <nav class="page-tabs drag-scroll" id="page-tabs" aria-label="Open English pages"></nav>
+
+        <nav class="view-tabs drag-scroll" id="view-tabs" aria-label="Translation views"></nav>
+
+        <main class="app-content" id="app-content">
+          <div id="notice" class="notice-host"></div>
+          <div id="status" class="status hidden"></div>
+          <div id="render-host"></div>
+        </main>
+      </div>
+
+      <div class="scrim" id="scrim"></div>
+
+      <aside class="panel" id="panel-options" aria-label="Settings">
+        <div class="panel-head">
+          <h2>Settings</h2>
+          <button type="button" class="icon-btn" id="panel-close" title="Close settings" aria-label="Close settings">
+            <span aria-hidden="true">✕</span>
+          </button>
+        </div>
+        <div class="panel-body">
+          <label class="row">
+            <input type="checkbox" id="opt-split-default" />
+            <span>Open new pages in split view (reader on the left, English on the right)</span>
+          </label>
+          <label class="row">
+            <input type="checkbox" id="opt-numbers" />
+            <span>Show verse and line numbers</span>
+          </label>
+          <label class="row">
+            <span>Side-by-side order</span>
+            <select id="opt-order">
+              <option value="hebrew-first">Hebrew on the left</option>
+              <option value="english-first">English on the left</option>
+            </select>
+          </label>
+          <div class="row stack library-settings">
+            <strong id="libraries-label">Translation libraries</strong>
+            <p class="note" id="pack-info" aria-live="polite"></p>
+            <p class="note">If two checked libraries contain the same book, the higher one in the list is used for that book.</p>
+            <ul class="library-list" id="library-list" aria-labelledby="libraries-label"></ul>
+            <div class="btn-row">
+              <button type="button" class="btn" id="opt-import">Add .otzenpack library</button>
+            </div>
+            <p class="note library-message" id="library-message" role="status"></p>
+          </div>
+          <p class="note">
+            With this on, a new page or a translated passage opens beside the reader in Otzaria’s own split view: the reader on the left, English on the right. A reader already beside the plugin is reused when it shows the same text; for another text, the page opens without a reader. The page that opens when the plugin starts does not split.
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <script src="js/env.js"></script>
+    <script src="js/sanitize.js"></script>
+    <script src="js/refmap.js"></script>
+    <script src="js/align.js"></script>
+    <script src="js/data-loader.js"></script>
+    <script src="i18n/en.js"></script>
+    <script src="js/views.js"></script>
+    <script src="js/translation-split.js"></script>
+    <script src="js/word-analysis.js"></script>
+    <script src="js/app.js"></script>
+    <script>
+      window.OtzEn.App.start();
+    </script>
+  </body>
+</html>

@@ -232,9 +232,18 @@
   NS.normalizeHebrew = function (text) {
     if (!text) return '';
     return String(text)
+      // A footnote is a note on the text, not the text: drop it whole, before
+      // its words can become words of the line.
+      .replace(/<i[^>]*class\s*=\s*["']?footnote["']?[^>]*>[\s\S]*?<\/i>/gi, ' ')
+      .replace(/<sup[^>]*class\s*=\s*["']?footnote-marker["']?[^>]*>[\s\S]*?<\/sup>/gi, ' ')
+      // Setumot and petuchot markers ("{פ}") are layout, not words.
+      .replace(/\{[^}]*\}/g, ' ')
       .replace(/<[^>]*>/g, '')
       .replace(/&[a-z]+;/gi, ' ')
       .replace(/&#\d+;/g, ' ')
+      // A maqaf and a dash join two words on the page without joining their
+      // meaning: את־האור is two words, not one.
+      .replace(/[\u05be\u2010-\u2015]/g, ' ')
       .replace(NS.HEBREW_MARK_RE, '')
       .replace(/[,.:;!?()[\]{}]/g, '')
       .replace(/\s+/g, ' ')

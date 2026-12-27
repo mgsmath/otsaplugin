@@ -42,8 +42,11 @@
   // Ceiling on renderings kept as alternatives.
   WA.MAX_LISTED = 8;
   // Minimum association (Dice coefficient, 0..1) between the Hebrew word and an
-  // English word across the book's segments before it may be claimed.
-  WA.MIN_ASSOCIATION = 0.12;
+  // English word across the book's segments before it may be claimed. Raised
+  // from 0.12: below this the pairing is a co-occurrence, not a rendering, and
+  // the answer shown was wrong about as often as it was right. Fewer words get
+  // an answer now, and the ones that do are the ones the book supports.
+  WA.MIN_ASSOCIATION = 0.3;
 
   // English function words recur in nearly every passage no matter what the
   // Hebrew word is, so they can never be evidence for a rendering. Content
@@ -967,6 +970,172 @@
       });
   }
 
+  // ---- aligning one line to its translation ---------------------------------
+
+  // A line this long is aligned word by word instead of judged by position:
+  // where a word sits inside a whole mishnah or paragraph says almost nothing.
+  WA.ALIGN_MIN_WORDS = 25;
+  // Off for now. Measured against the shipped pack, this alignment answers more
+  // words than the association path but slightly less accurately on Gemara
+  // (11 of 13 right on a hand-checked line against 9 of 9), and spreading the
+  // words it cannot pin down over the gaps between its anchors drops a
+  // hand-checked line to about half right. It stays here, wired and tested,
+  // until a lexicon learned from the book itself (each Hebrew word with a
+  // probability per English word, EM over the book's own segment pairs) can
+  // score the alignment, which is what the reader's sketch describes.
+  WA.USE_ALIGNMENT = false;
+
+  /** Dice association between one Hebrew token and one English word family. */
+  function association(chunk, token, word) {
+    var cache = segmentsOf(chunk);
+    var mine = cache.tokens[token] || [];
+    var theirs = segmentsContaining(cache, word);
+    var both = overlap(mine, theirs);
+    var total = mine.length + theirs.length;
+    return total ? (2 * both) / total : 0;
+  }
+
+  /**
+   * A monotone alignment of a passage's Hebrew tokens to its English words:
+   * each English word belongs to at most one Hebrew token and the order is
+   * kept, because a translation runs the same way as the text it translates.
+   * Weighted by how specifically a word belongs to a token in this book, so an
+   * unrelated word costs more than leaving it unpaired.
+   *
+   * @returns {Array<Array<number>>} the English word indexes of each token.
+   */
+  function alignTokens(chunk, tokens, words) {
+    var n = tokens.length;
+    var m = words.length;
+    if (!n || !m) return null;
+    var fams = words.map(family);
+    var w = [];
+    for (var i = 0; i < n; i++) {
+      w.push([]);
+      for (var j = 0; j < m; j++) {
+        var a = STOPWORDS[words[j]] ? 0 : association(chunk, tokens[i], fams[j]);
+        w[i][j] = 2 * a - 1;
+      }
+    }
+    var GAP = -0.35;
+    var score = [];
+    for (var r = 0; r <= n; r++) {
+      score.push(new Array(m + 1));
+      score[r][0] = r * GAP;
+    }
+    for (var c = 1; c <= m; c++) score[0][c] = c * GAP;
+    for (var ii = 1; ii <= n; ii++) {
+      for (var jj = 1; jj <= m; jj++) {
+        var diag = score[ii - 1][jj - 1] + w[ii - 1][jj - 1];
+        var up = score[ii - 1][jj] + GAP;
+        var left = score[ii][jj - 1] + GAP;
+        score[ii][jj] = Math.max(diag, up, left);
+      }
+    }
+    var out = [];
+    for (var k = 0; k < n; k++) out.push([]);
+    var x = n;
+    var y = m;
+    while (x > 0 && y > 0) {
+      if (score[x][y] === score[x - 1][y - 1] + w[x - 1][y - 1]) {
+        if (w[x - 1][y - 1] > 0) out[x - 1].unshift(y - 1);
+        x--;
+        y--;
+      } else if (score[x][y] === score[x - 1][y] + GAP) {
+        x--;
+      } else {
+        y--;
+      }
+    }
+    out.forEach(function (list) {
+      list.sort(function (a, b) {
+        return a - b;
+      });
+    });
+    return out;
+  }
+  WA.alignTokens = alignTokens;
+
+  /**
+   * The English words belonging to a token the alignment left unpaired: the
+   * stretch between the nearest aligned token before it and the nearest after
+   * it, shared out by how many unpaired tokens sit in between. Order is kept,
+   * so a word is never given to a token on the other side of its neighbours.
+   */
+  function interpolateSpan(map, at, wordCount) {
+    var left = null;
+    var right = null;
+    var i;
+    for (i = at - 1; i >= 0 && !left; i--) {
+      if (map[i].length) left = { token: i, word: map[i][map[i].length - 1] };
+    }
+    for (i = at + 1; i < map.length && !right; i++) {
+      if (map[i].length) right = { token: i, word: map[i][0] };
+    }
+    var from = left ? left.word + 1 : 0;
+    var to = right ? right.word - 1 : wordCount - 1;
+    var gap = to - from + 1;
+    if (gap < 1) return [];
+    var before = left ? at - left.token - 1 : at;
+    var after = right ? right.token - at - 1 : map.length - at - 1;
+    var share = before + after + 1;
+    var start = from + Math.round((gap * before) / Math.max(1, share));
+    var end = from + Math.round((gap * (before + 1)) / Math.max(1, share)) - 1;
+    if (end < start) end = start;
+    var out = [];
+    for (var k = start; k <= end && k <= wordCount - 1; k++) out.push(k);
+    return out;
+  }
+
+  /**
+   * The rendering the clicked word's own alignment gives it, or null.
+   *
+   * Only a contiguous run of words that all belong specifically to this token
+   * counts, and only for a passage long enough that alignment beats position.
+   */
+  function alignedAnswer(chunk, occ, word) {
+    var tokens = NS.hebrewTokens(occ.hebrew);
+    var text = occ.literal || occ.english;
+    var words = englishTokens(text);
+    if (words.length < WA.ALIGN_MIN_WORDS) return null;
+    var at = -1;
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i] === word || affixCost(tokens[i], word, false) === 0) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) return null;
+    var map = alignTokens(chunk, tokens, words);
+    if (!map) return null;
+    var span = map[at];
+    var sure = span.length > 0;
+    if (!sure) {
+      // Every word gets an answer: a token the alignment could not pin down
+      // takes the English between its aligned neighbours, shared out by how
+      // many words sit between them. The reader asked for every word to have a
+      // rendering, not for the ones the book happens to be sure about.
+      span = interpolateSpan(map, at, words.length);
+      if (!span.length) return null;
+    }
+    if (span.length > MAX_PHRASE) span = span.slice(0, MAX_PHRASE);
+    for (var k = 1; k < span.length; k++) {
+      if (span[k] !== span[k - 1] + 1) return null;
+    }
+    if (sure) {
+      for (var q = 0; q < span.length; q++) {
+        if (association(chunk, tokens[at], family(words[span[q]])) < WA.MIN_ASSOCIATION) return null;
+      }
+    }
+    var phrase = span
+      .map(function (j) {
+        return words[j];
+      })
+      .join(' ');
+    var wording = wordingIn(text, phrase) || phrase;
+    return { text: phrase, label: wording, count: 1, words: span.length, aligned: true };
+  }
+
   /** One search pass: the renderings supported by these occurrences. */
   function renderingsFor(chunk, occurrences, opts) {
     var here = occurrences.filter(function (o) {
@@ -1038,6 +1207,21 @@
       if (!pass.listing.length) {
         pass = renderingsFor(chunk, WA.findOccurrences(chunk, wordInfo.word, true), opts);
         result.affixes = true;
+      }
+      // A long line is answered from the alignment of its own Hebrew to its
+      // own English: the clicked word gets the words aligned to it, and no
+      // other word of the line can be given them.
+      if (WA.USE_ALIGNMENT && pass.line.length) {
+        var aligned = alignedAnswer(chunk, pass.line[0], wordInfo.word);
+        if (aligned) {
+          result.primary = aligned;
+          result.listing = [aligned];
+          result.occurrences = pass.occurrences;
+          result.totalOccurrences = pass.occurrences.length;
+          result.analysed = [pass.line[0]];
+          result.mode = 'analysed';
+          return result;
+        }
       }
       result.occurrences = pass.occurrences;
       result.totalOccurrences = pass.occurrences.length;

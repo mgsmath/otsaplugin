@@ -246,6 +246,8 @@
       .replace(/[\u05be\u2010-\u2015]/g, ' ')
       .replace(NS.HEBREW_MARK_RE, '')
       .replace(/[,.:;!?()[\]{}]/g, '')
+      // Footnote numbers ride along with the Hebrew word; they are not part of it.
+      .replace(/[0-9]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
   };

@@ -369,7 +369,14 @@
   function englishTokens(html) {
     var text = NS.safeText(html || '').toLowerCase();
     var found = text.match(/[a-z0-9]+(?:['’][a-z0-9]+)*/g);
-    return found || [];
+    if (!found) return [];
+    // A footnote marker rides along with the English word it follows. It is not
+    // part of the word, and it must never become a word's answer.
+    // A bare number is a footnote marker, not a word: it must never become a
+    // word's answer. A word that merely carries a marker keeps its letters.
+    return found.filter(function (w) {
+      return /[a-z]/.test(w);
+    });
   }
   WA.englishTokens = englishTokens;
 
@@ -997,8 +1004,11 @@
   // Answer from the book's own probability table when the line cannot place
   // the word, so that every word gets a rendering.
   WA.USE_LEXICON = true;
-  WA.LEXICON_MIN_P = 0.5;
-  WA.LEXICON_MIN_N = 5;
+  // Three passages of agreement is enough for a book to have said what its word
+  // means; five left too many words blank. The wording gate below keeps the
+  // weaker evidence from inventing an answer.
+  WA.LEXICON_MIN_P = 0.45;
+  WA.LEXICON_MIN_N = 3;
   // How strongly the alignment prefers a word near the token's own position.
   WA.ALIGN_DRIFT = 0.8;
 
@@ -1081,6 +1091,17 @@
     'בלי': 'without', 'כדי': 'in order to', 'מפני': 'because of', 'אחרי': 'after',
     'לפני': 'before', 'תחת': 'under', 'בין': 'between', 'כמו': 'like', 'עד': 'until',
     'כבר': 'already', 'אולי': 'perhaps', 'אף': 'even', 'לכן': 'therefore', 'שהרי': 'since',
+    // The Aramaic of the Gemara: its particles are as fixed as the Hebrew ones,
+    // and a book's statistics read them as content words without this.
+    'מאי': 'what', 'למאי': 'for what', 'היכי': 'how', 'איכא': 'there is', 'אית': 'there is',
+    'לית': 'there is not', 'דלמא': 'perhaps', 'נמי': 'also', 'אפלו': 'even', 'אפילו': 'even',
+    'אלא': 'rather', 'אי': 'if', 'מנא': 'from where', 'היאך': 'how', 'דמי': 'is comparable',
+    'תחתיו': 'in his place', 'בעי': 'requires', 'קמיה': 'before him', 'אנן': 'we',
+    'התם': 'there', 'הכא': 'here', 'הכי': 'so', 'מידי': 'something', 'מינה': 'from it',
+    'נפקא': 'emerges', 'בינייהו': 'between them', 'כיצד': 'how', 'והא': 'and behold',
+    'הרי': 'behold', 'קאמר': 'says', 'תניא': 'it is taught', 'תנו': 'the Sages taught',
+    'מתניתין': 'the mishnah', 'דתנן': 'as we learned', 'אמרי': 'they say', 'אמר': 'said',
+    'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
   };
 
   /** A grammatical word's own gloss, or null. */
@@ -1389,6 +1410,34 @@
         }
       }
       result.primary = result.selectedCandidate || result.listing[0] || null;
+      // A short grammatical word sits beside almost every content word, so its
+      // line statistics are noise: a guess no other passage of the book repeats
+      // gives way to the word's own gloss.
+      // A rendering belongs to the word the book translates that way: when a
+      // neighbour on the same line carries it far more often, this word keeps
+      // quiet rather than repeating the neighbour's gloss.
+      if (result.primary && !result.selectedCandidate && pass.line.length) {
+        var lex = lexiconOf(chunk);
+        var mineTok = lex.tokens['k' + wordInfo.word];
+        var mineP = mineTok && mineTok.word === family(result.primary.text) ? mineTok.p : 0;
+        if (mineP < 0.6) {
+          var siblings = NS.hebrewTokens(pass.line[0].hebrew);
+          for (var si = 0; si < siblings.length; si++) {
+            if (siblings[si] === wordInfo.word) continue;
+            var sib = lex.tokens['k' + siblings[si]];
+            if (sib && sib.word === family(result.primary.text) && sib.p >= 0.7 && sib.n >= 5) {
+              result.primary = null;
+              break;
+            }
+          }
+        }
+      }
+      if (result.primary && !result.selectedCandidate) {
+        var own = functionGloss(wordInfo.word);
+        if (own && own.text !== result.primary.text && (result.primary.count || 0) < 2) {
+          result.primary = own;
+        }
+      }
       // Nothing on the line pinned the word down: give it the rendering this
       // book uses for it, so that every word gets an answer. A grammatical word
       // gets its own gloss, which statistics cannot supply.

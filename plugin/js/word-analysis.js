@@ -1049,27 +1049,31 @@
         }
       });
     });
-    var lexicon = { tokens: {}, segments: cache.segments.length };
+    var lexicon = { tokens: {}, alts: {}, segments: cache.segments.length };
     Object.keys(counts).forEach(function (key) {
       var row = counts[key];
       var total = totals[key] || 1;
       var best = null;
+      var ranked = [];
       for (var w in row) {
         var cell = row[w];
         var p = cell.n / total;
-        if (!best || p > best.p) {
-          var form = w;
-          var formCount = 0;
-          for (var f in cell.forms) {
-            if (cell.forms[f] > formCount) {
-              formCount = cell.forms[f];
-              form = f;
-            }
+        var form = w;
+        var formCount = 0;
+        for (var f in cell.forms) {
+          if (cell.forms[f] > formCount) {
+            formCount = cell.forms[f];
+            form = f;
           }
-          best = { word: w, form: form, p: p, n: cell.n };
         }
+        ranked.push({ word: w, form: form, p: p, n: cell.n });
+        if (!best || p > best.p) best = { word: w, form: form, p: p, n: cell.n };
       }
+      ranked.sort(function (a, b) {
+        return b.p - a.p;
+      });
       lexicon.tokens[key] = best;
+      lexicon.alts[key] = ranked;
     });
     Object.defineProperty(chunk, '_lexicon', { value: lexicon, configurable: true });
     return lexicon;
@@ -1103,6 +1107,109 @@
     'מתניתין': 'the mishnah', 'דתנן': 'as we learned', 'אמרי': 'they say', 'אמר': 'said',
     'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
   };
+
+  // ---- monotone segmentation DP -------------------------------------------------
+  //
+  // One line, read as a whole: every Hebrew word takes a span of English words
+  // (or nothing), the spans keep their order, and no English word is spent
+  // twice. A word far from the span it would claim, and a span that swallows
+  // words it does not explain, are both charged for it. This is what the
+  // per-word search cannot do: it never sees the other words of the line.
+  WA.USE_SEGMENT_DP = true;
+  WA.DP_MAX_SPAN = 4;
+  WA.DP_NULL = 0.35;
+  WA.DP_SPAN_COST = 0.35;
+  WA.DP_MIN_P = 0.6;
+  WA.DP_MIN_LINK = 0.3;
+
+  function segmentAssignment(chunk, line, english) {
+    var key = line + '|' + english;
+    if (chunk._segmentDp && chunk._segmentDp.key === key) return chunk._segmentDp.map;
+    var tokens = NS.hebrewTokens(line || '');
+    var words = englishTokens(english || '');
+    if (!tokens.length || !words.length) return null;
+    var lex = lexiconOf(chunk);
+    var fams = words.map(family);
+    var n = tokens.length;
+    var m = words.length;
+    // On a long line absolute position says little: it is blended out.
+    var posWeight = 1 / (1 + n / 40);
+    var scores = [];
+    var back = [];
+    for (var a = 0; a <= n; a++) {
+      scores.push(new Array(m + 1).fill(-Infinity));
+      back.push(new Array(m + 1).fill(null));
+    }
+    scores[0][0] = 0;
+
+    var candidates = [];
+    for (var t = 0; t < n; t++) {
+      var row = lex.alts['k' + tokens[t]] || [];
+      var byFamily = {};
+      for (var r = 0; r < row.length; r++) {
+        // One or two passages cannot support a claim about this word.
+        if (row[r].n >= 4) byFamily[row[r].word] = row[r].p;
+      }
+      candidates.push(byFamily);
+    }
+
+    for (var i2 = 1; i2 <= n; i2++) {
+      var relT = n > 1 ? (i2 - 1) / (n - 1) : 0.5;
+      for (var j2 = 0; j2 <= m; j2++) {
+        // The word is left blank.
+        var nullScore = scores[i2 - 1][j2] - WA.DP_NULL;
+        if (nullScore > scores[i2][j2]) {
+          scores[i2][j2] = nullScore;
+          back[i2][j2] = { span: 0 };
+        }
+        // The word takes the span that ends at j2.
+        for (var span = 1; span <= WA.DP_MAX_SPAN && j2 - span >= 0; span++) {
+          var from = j2 - span;
+          var prev = scores[i2 - 1][from];
+          if (prev === -Infinity) continue;
+          var best = 0;
+          for (var w2 = from; w2 < j2; w2++) {
+            var p = candidates[i2 - 1][fams[w2]];
+            if (!p || p < WA.DP_MIN_P) continue;
+            var relE = m > 1 ? w2 / (m - 1) : 0.5;
+            var value = p * (1 - posWeight * Math.abs(relT - relE));
+            if (value > best) best = value;
+          }
+          if (!best || best < WA.DP_MIN_LINK) continue;
+          var total = prev + best - WA.DP_SPAN_COST * (span - 1);
+          if (total > scores[i2][j2]) {
+            scores[i2][j2] = total;
+            back[i2][j2] = { span: span };
+          }
+        }
+      }
+    }
+
+    // Best end state, then walk back to read off each word's span.
+    var bestJ = 0;
+    for (var j3 = 1; j3 <= m; j3++) {
+      if (scores[n][j3] > scores[n][bestJ]) bestJ = j3;
+    }
+    var map = {};
+    var i3 = n;
+    var j4 = bestJ;
+    while (i3 > 0) {
+      var step = back[i3][j4];
+      if (!step) break;
+      if (step.span > 0) {
+        var picked = words.slice(j4 - step.span, j4);
+        // A span is the words that carry the meaning, not the articles and
+        // prepositions at its edges.
+        while (picked.length > 1 && STOPWORDS[picked[0]]) picked.shift();
+        while (picked.length > 1 && STOPWORDS[picked[picked.length - 1]]) picked.pop();
+        map[i3 - 1] = picked.join(' ');
+        j4 -= step.span;
+      }
+      i3--;
+    }
+    Object.defineProperty(chunk, '_segmentDp', { value: { key: key, map: map }, configurable: true });
+    return map;
+  }
 
   /** A grammatical word's own gloss, or null. */
   function functionGloss(token) {
@@ -1461,6 +1568,28 @@
           result.primary = likely;
           result.listing = [likely];
           result.mode = 'analysed';
+        }
+      }
+      // Nothing on the line pinned this word down per word; the line read as a
+      // whole may still place it. It is consulted second on purpose: it cannot
+      // see the phrase renderings the per-word search can.
+      if (!result.primary && WA.USE_SEGMENT_DP && pass.line.length) {
+        var lineEng = pass.line[0].literal || pass.line[0].english || '';
+        var plan = segmentAssignment(chunk, pass.line[0].hebrew, lineEng);
+        if (plan) {
+          var lineToks = NS.hebrewTokens(pass.line[0].hebrew);
+          var spot = -1;
+          for (var lt2 = 0; lt2 < lineToks.length; lt2++) {
+            if (lineToks[lt2] === wordInfo.word) {
+              spot = lt2;
+              break;
+            }
+          }
+          if (spot >= 0 && plan[spot]) {
+            result.primary = { text: plan[spot], label: plan[spot], count: 1, words: plan[spot].split(' ').length, planned: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+          }
         }
       }
       if (result.primary) {

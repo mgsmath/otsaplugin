@@ -145,19 +145,29 @@
     var key = 'k' + token;
     if (variantCache[key]) return variantCache[key];
     var out = {};
+    // A stem must keep most of the word. Cutting a five-letter word down to two
+    // letters finds a "match" for anything, and the word the reader clicked is
+    // no longer the word being translated.
+    var minStem = token.length >= 5 ? 3 : 2;
     function offer(stem, cost) {
-      if (stem.length < 2) return false;
+      if (stem.length < minStem) return false;
       if (out[stem] === undefined || cost < out[stem]) out[stem] = cost;
       return true;
     }
     var front = [[foldFinals(token), 0]];
-    for (var depth = 0; depth < 2; depth++) {
+    // Two prefixes are only peeled off a word long enough to have a root left
+    // (והמלכה yes, ומר no): a short word is not two prefixes and a stem.
+    var twoPrefixes = token.length >= 6;
+    // The Aramaic participle marker ק (קאמר, "he was saying") only opens a word
+    // long enough to be a verb behind it: קרבן is not ק + רבן.
+    var pres = token.length >= 5 ? PREFIXES.concat(['ק']) : PREFIXES;
+    for (var depth = 0; depth < (twoPrefixes ? 2 : 1); depth++) {
       var next = [];
       for (var f = 0; f < front.length; f++) {
-        for (var p = 0; p < PREFIXES.length; p++) {
-          var pre = PREFIXES[p];
+        for (var p = 0; p < pres.length; p++) {
+          var pre = pres[p];
           var t = front[f][0];
-          if (front[f][1] === depth && t.indexOf(pre) === 0 && t.length - pre.length >= 2) {
+          if (front[f][1] === depth && t.indexOf(pre) === 0 && t.length - pre.length >= minStem) {
             next.push([t.slice(pre.length), depth + 1]);
           }
         }
@@ -169,15 +179,15 @@
       offer(stem, entry[1]);
       // A lone final ת is only ever the construct of ה (תפלת → תפלה); simply
       // dropping it would turn קרית into קרי.
-      if (stem.length > 2 && stem.slice(-1) === 'ת') offer(stem.slice(0, -1) + 'ה', entry[1] + 1);
+      if (stem.length > minStem && stem.slice(-1) === 'ת') offer(stem.slice(0, -1) + 'ה', entry[1] + 1);
       SUFFIXES.forEach(function (suf) {
-        if (stem.length - suf.length < 2 || stem.slice(-suf.length) !== suf) return;
+        if (stem.length - suf.length < minStem || stem.slice(-suf.length) !== suf) return;
         var bare = stem.slice(0, -suf.length);
         var cost = entry[1] + 1;
         offer(bare, cost);
         // Construct ת stands for a final ה (תפלתו → תפלה), and so does a
         // dropped ending (מצות → מצוה).
-        if (bare.length > 2 && bare.slice(-1) === 'ת') offer(bare.slice(0, -1) + 'ה', cost + 1);
+        if (bare.length > minStem && bare.slice(-1) === 'ת') offer(bare.slice(0, -1) + 'ה', cost + 1);
         if (suf === 'ימ' || suf === 'ות' || suf === 'ינ') offer(bare + 'ה', cost + 1);
       });
     });
@@ -225,6 +235,29 @@
     return unit.e[i];
   }
 
+  /**
+   * The translation-only text of every segment, as `units[u].e[i]` shaped.
+   *
+   * An edition that separates the literal translation from the explanation
+   * (see js/translation-split.js) gives us the part that actually renders the
+   * Hebrew; an edition that does not hands back the whole segment, which is
+   * what this analysis used to read. The reader still sees the whole segment:
+   * this only narrows what may count as evidence.
+   */
+  function literalIndex(chunk) {
+    if (chunk._literals) return chunk._literals;
+    var profile = NS.Translation.profile(chunk);
+    var index = (chunk.units || []).map(function (unit) {
+      if (!unit.e) return [];
+      return unit.e.map(function (html) {
+        return html ? NS.Translation.literal(html, profile) : '';
+      });
+    });
+    Object.defineProperty(chunk, '_literals', { value: index, configurable: true });
+    return index;
+  }
+  WA.literalIndex = literalIndex;
+
   /** Hebrew tokens per segment, and the distinct tokens (cached on the chunk). */
   function hebrewIndex(chunk) {
     if (chunk._hebrew) return chunk._hebrew;
@@ -260,6 +293,7 @@
     if (!chunk || !chunk.units || !word) return found;
     var costs = {};
     var index = hebrewIndex(chunk);
+    var literals = literalIndex(chunk);
     // When the text has the whole word behind a prefix (המלכה for מלכה), its
     // ending belongs to the word: don't cut it and drift to another (מלך).
     var keepEnding =
@@ -293,6 +327,8 @@
           segIndex: i,
           hebrew: unit.h[i],
           english: english,
+          // What may be read as translation of the Hebrew (see literalIndex).
+          literal: (literals[u] && literals[u][i]) || english,
           tokenIndex: hit,
           token: tokens[hit],
           cost: hitCost,
@@ -401,59 +437,117 @@
     return ' ' + familyTokens(english).join(' ') + ' ';
   }
 
-  /** The chunk's translated segments, cached on it. */
+  /** The chunk's translated segments, cached on it, with inverted indexes. */
   function segmentsOf(chunk) {
     var cache = chunk._english;
     if (!cache) {
+      var literals = literalIndex(chunk);
       var segments = [];
+      var words = {};
+      var tokens = {};
       for (var u = 0; u < chunk.units.length; u++) {
         var unit = chunk.units[u];
         if (!unit.h) continue;
         for (var i = 0; i < unit.h.length; i++) {
           var english = segmentEnglish(unit, i);
-          if (english) segments.push({ english: joined(english), hebrew: unit.h[i] });
+          if (!english) continue;
+          var text = (literals[u] && literals[u][i]) || english;
+          var si = segments.length;
+          var families = {};
+          familyTokens(text).forEach(function (f) {
+            if (!families[f]) {
+              families[f] = 1;
+              (words[f] = words[f] || []).push(si);
+            }
+          });
+          var own = {};
+          NS.hebrewTokens(unit.h[i]).forEach(function (t) {
+            if (own['k' + t]) return;
+            own['k' + t] = 1;
+            (tokens[t] = tokens[t] || []).push(si);
+          });
+          segments.push({ english: joined(text), hebrew: unit.h[i] });
         }
       }
-      cache = { segments: segments, counts: {} };
+      cache = { segments: segments, containing: {}, words: words, tokens: tokens };
       Object.defineProperty(chunk, '_english', { value: cache, configurable: true });
     }
     return cache;
   }
 
-  /** How many segments of the chunk use `text`. */
-  function segmentsUsing(chunk, text) {
-    var cache = segmentsOf(chunk);
+  /** Segment indexes holding `text`, ascending. `text` is a family key. */
+  function segmentsContaining(cache, text) {
     var key = 'k' + text;
-    if (cache.counts[key] === undefined) {
+    if (cache.containing[key]) return cache.containing[key];
+    var parts = String(text || '').split(' ').filter(Boolean);
+    var lists = parts.map(function (w) {
+      return cache.words[w] || [];
+    });
+    var out = [];
+    if (parts.length === 1) {
+      out = lists[0];
+    } else if (parts.length > 1 && lists.every(function (l) { return l.length; })) {
+      var smallest = 0;
+      for (var i = 1; i < lists.length; i++) if (lists[i].length < lists[smallest].length) smallest = i;
       var needle = ' ' + text + ' ';
-      cache.counts[key] = cache.segments.filter(function (s) {
-        return s.english.indexOf(needle) >= 0;
-      }).length;
+      for (var j = 0; j < lists[smallest].length; j++) {
+        var si = lists[smallest][j];
+        if (cache.segments[si].english.indexOf(needle) >= 0) out.push(si);
+      }
     }
-    return cache.counts[key];
+    cache.containing[key] = out;
+    return out;
+  }
+
+  /** How many segments of the chunk use `text` (a family key). */
+  function segmentsUsing(chunk, text) {
+    return segmentsContaining(segmentsOf(chunk), text).length;
+  }
+
+  /** Union of the segment lists of several Hebrew tokens, ascending. */
+  function tokenSegments(cache, forms) {
+    var lists = forms.map(function (f) {
+      return cache.tokens[f] || [];
+    });
+    if (lists.length === 1) return lists[0];
+    var seen = {};
+    var out = [];
+    lists.forEach(function (list) {
+      list.forEach(function (si) {
+        if (seen[si]) return;
+        seen[si] = 1;
+        out.push(si);
+      });
+    });
+    out.sort(function (a, b) {
+      return a - b;
+    });
+    return out;
+  }
+
+  /** How many entries two ascending lists share. */
+  function overlap(a, b) {
+    var i = 0;
+    var j = 0;
+    var both = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        both++;
+        i++;
+        j++;
+      } else if (a[i] < b[j]) i++;
+      else j++;
+    }
+    return both;
   }
 
   /** How closely Hebrew tokens and an English word keep to the same segments. */
   function togetherness(chunk, forms, english) {
     var cache = segmentsOf(chunk);
-    var needle = ' ' + english + ' ';
-    var hebrew = 0;
-    var both = 0;
-    cache.segments.forEach(function (s) {
-      if (!s.tokens) {
-        s.tokens = {};
-        NS.hebrewTokens(s.hebrew).forEach(function (t) {
-          s.tokens['k' + t] = 1;
-        });
-      }
-      var has = forms.some(function (f) {
-        return s.tokens['k' + f];
-      });
-      if (!has) return;
-      hebrew++;
-      if (s.english.indexOf(needle) >= 0) both++;
-    });
-    var total = hebrew + segmentsUsing(chunk, english);
+    var mine = tokenSegments(cache, forms);
+    var theirs = segmentsContaining(cache, english);
+    var both = overlap(mine, theirs);
+    var total = mine.length + theirs.length;
     return total ? (2 * both) / total : 0;
   }
 
@@ -540,15 +634,16 @@
 
     var offered = {};
     (opts.targets || occurrences).forEach(function (occ) {
-      var phrases = phrasesOf(occ.english);
+      var phrases = phrasesOf(occ.literal || occ.english);
       for (var key in phrases) if (offered[key] === undefined) offered[key] = phrases[key].text;
     });
 
     var evidence = occurrences.map(function (occ) {
       var tokens = NS.hebrewTokens(occ.hebrew);
+      var text = occ.literal || occ.english;
       return {
-        english: joined(occ.english),
-        phrases: phrasesOf(occ.english),
+        english: joined(text),
+        phrases: phrasesOf(text),
         at: tokens.length > 1 ? occ.tokenIndex / (tokens.length - 1) : 0.5,
       };
     });
@@ -588,6 +683,17 @@
     found.sort(function (a, b) {
       return b.rank - a.rank || b.words - a.words || (a.text < b.text ? -1 : 1);
     });
+
+    // One rendering belongs to one word of the line. When a neighbouring word
+    // on the reader's line fits it at least as closely, the rendering is that
+    // word's, and this word is left unanswered rather than repeating the
+    // neighbour's gloss.
+    if (opts.chunk && opts.rivals && opts.rivals.length) {
+      var near = surroundings(opts.targets || occurrences);
+      found = found.filter(function (c) {
+        return belongsHere(opts.chunk, near.mine, opts.rivals, c.text);
+      });
+    }
 
     // A close second wins when the leader is really a neighbour's word and the
     // second is not (ויברא: "created" over "Elohim", which is אלהים).
@@ -638,6 +744,82 @@
       return c;
     });
   };
+
+  // Hebrew and Aramaic function words. They stand beside almost any word, so a
+  // rendering that also fits one of them is not thereby the neighbour's: these
+  // can never own a translation.
+  var HEBREW_FUNCTION = {};
+  (
+    'את של על אל מן כי אם לא כל גם עם אשר הוא היא הם הן זה זאת אלה אלו אותו אותה ' +
+    'להם לו לה אני אתה אנחנו מה מי כאשר אין יש וכן אבל או רק עוד שם כמו לפי אצל ' +
+    'בלי כדי מפני בעבור אחרי לפני תחת כן אז גם פה הנה'
+  )
+    .split(' ')
+    .forEach(function (w) {
+      HEBREW_FUNCTION[w] = 1;
+    });
+
+  /**
+   * Whether a rendering belongs to the clicked word rather than to another word
+   * of the same line.
+   *
+   * Every English rendering is the translation of one Hebrew word. When a
+   * neighbouring word on the reader's line fits it as closely or more closely,
+   * the rendering is that word's: this word is left unanswered, which is the
+   * honest answer, instead of taking a gloss its neighbour already owns. This
+   * is what stops "category" or "damage" appearing against half the words of a
+   * line.
+   */
+  function belongsHere(chunk, forms, rivals, text) {
+    var own = togetherness(chunk, forms, text);
+    var cache = segmentsOf(chunk);
+    var best = 0;
+    for (var i = 0; i < rivals.length; i++) {
+      // A word with almost no passages of its own cannot outrank anything.
+      if (HEBREW_FUNCTION[rivals[i]]) continue;
+      if ((cache.tokens[rivals[i]] || []).length < 2) continue;
+      var theirs = togetherness(chunk, [rivals[i]], text);
+      if (theirs > best) best = theirs;
+    }
+    // Only a clearly stronger claim takes the rendering away: an exact tie is
+    // ambiguity, but a tie on a word that keeps the rendering on every one of
+    // its own passages is not evidence against it.
+    return !(best > own * 1.15);
+  }
+
+  /**
+   * The words of the reader's line that could compete for this word's
+   * rendering: everything but the word's own forms, nearest first, capped so
+   * the comparison stays about the line.
+   */
+  function rivalTokens(targets) {
+    var tokens = NS.hebrewTokens((targets[0] && targets[0].hebrew) || '');
+    if (tokens.length < 2) return null;
+    var near = surroundings(targets);
+    var mine = {};
+    near.mine.forEach(function (t) {
+      mine['k' + t] = 1;
+    });
+    var positions = [];
+    for (var i = 0; i < tokens.length; i++) if (mine['k' + tokens[i]]) positions.push(i);
+    if (!positions.length) return null;
+    var seen = {};
+    var ranked = [];
+    for (var j = 0; j < tokens.length; j++) {
+      var t = tokens[j];
+      if (t.length < 2 || mine['k' + t] || seen['k' + t]) continue;
+      seen['k' + t] = 1;
+      var gap = 99;
+      for (var p = 0; p < positions.length; p++) gap = Math.min(gap, Math.abs(positions[p] - j));
+      ranked.push({ token: t, gap: gap });
+    }
+    ranked.sort(function (a, b) {
+      return a.gap - b.gap;
+    });
+    return ranked.slice(0, 20).map(function (x) {
+      return x.token;
+    });
+  }
 
   /** `text` as this English words it (another form of it), or null. */
   function wordingIn(english, text) {
@@ -804,11 +986,13 @@
     });
     var listing = [];
     if (analysed.length >= (line.length ? 2 : WA.MIN_OCCURRENCES)) {
+      var targets = targets.length ? targets : null;
       listing = WA.listCandidates(analysed, {
         chunk: chunk,
         total: occurrences.length,
-        targets: targets.length ? targets : null,
+        targets: targets,
         onLine: line.length > 0,
+        rivals: targets ? rivalTokens(targets) : null,
       });
     }
     return { occurrences: occurrences, analysed: analysed, listing: listing, line: line };
@@ -840,9 +1024,14 @@
       reason: '',
     };
     if (wordInfo.word) {
+      // The word as the reader sees it, with nothing cut off, is the evidence
+      // whenever it can support a claim on its own. Only when it cannot — too
+      // few passages to compare — do looser forms (prefixed, suffixed) join in,
+      // and then the least-cut ones first: cutting into the root invents
+      // matches, and a wrong rendering is worse than none.
       var exact = WA.findOccurrences(chunk, wordInfo.word, false);
-      if (exact.length && exact.length < WA.ENOUGH_OCCURRENCES) {
-        var wider = WA.findOccurrences(chunk, wordInfo.word, true, WA.ENOUGH_OCCURRENCES);
+      if (exact.length && exact.length < WA.MIN_OCCURRENCES) {
+        var wider = WA.findOccurrences(chunk, wordInfo.word, true, WA.MIN_OCCURRENCES);
         if (wider.length > exact.length) exact = wider;
       }
       var pass = renderingsFor(chunk, exact, opts);

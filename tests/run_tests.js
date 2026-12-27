@@ -88,6 +88,7 @@ const SCRIPTS = [
   'js/data-loader.js',
   'i18n/en.js',
   'js/views.js',
+  'js/translation-split.js',
   'js/word-analysis.js',
   'js/app.js',
 ];
@@ -1003,6 +1004,34 @@ async function main() {
     assert(call, 'asked for the selected line');
     eq(e.calls.filter((c) => c.method === 'reader.updateContextMenuItem').pop().payload.patch.title, 'God');
   });
+  await test('the word item is withheld where the pack has no English for the passage', () => {
+    const e = loadPlugin({});
+    const chunk = {
+      units: [
+        { a: [1], e: ['', ''], h: ['א ב', 'ג ד'] },
+        { a: [2], e: ['A translated line.'], h: ['ה ו'] },
+      ],
+    };
+    eq(e.NS.App.unitHasEnglish(chunk, { chapter: 1 }), false, 'no English in this chapter');
+    eq(e.NS.App.unitHasEnglish(chunk, { chapter: 2 }), true, 'English in the next one');
+    eq(e.NS.App.unitHasEnglish(chunk, null), true, 'somewhere in the work');
+    eq(e.NS.App.unitHasEnglish({ units: [{ a: [1], e: [''], h: ['א'] }] }, { chapter: 1 }), false, 'nothing at all');
+  });
+  await test('a rendering that is a phrase is shown whole, not cut to one word', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['בכפור אסור לאכול', 'צום בכפור חמור', 'עבודת בכפור במקדש'];
+    const e = [
+      'On the Day of Atonement it is forbidden to eat.',
+      'The fast of the Day of Atonement is strict.',
+      'The service of the Day of Atonement in the Temple.',
+    ];
+    const chunk = { units: [{ a: [1], h, e }] };
+    const result = WA.analyse({ he: 'ספר' }, chunk, WA.wordFromPayload({ selectedText: 'בכפור' }, {}), { line: h[0] });
+    eq(result.primary.text, 'day of atonement', 'the phrase is the answer');
+    WA.renderPage({ wordReq: null }, result, { he: 'ספר' });
+    const host = viewEnv.NS.renderHost();
+    eq(host.querySelectorAll('.word-candidate')[0].textContent, 'Day of Atonement', 'and the page shows the whole phrase');
+  });
   await test('a multi-word selection is treated as a phrase, not a word', async () => {
     const WA = viewEnv.NS.WordAnalysis;
     const got = WA.wordFromPayload({ selectedText: 'ויאמר אלהים יהי אור' }, {});
@@ -1204,7 +1233,7 @@ async function main() {
   await test('every UI string has an English translation', () => {
     const dict = viewEnv.sandbox.window.TRANSLATIONS.en;
     const missing = [];
-    const files = ['js/views.js', 'js/word-analysis.js', 'js/data-loader.js', 'js/app.js'];
+    const files = ['js/views.js', 'js/translation-split.js', 'js/word-analysis.js', 'js/data-loader.js', 'js/app.js'];
     for (const rel of files) {
       const src = fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
       const re = /NS\.t\(\s*'([^']+)'/g;

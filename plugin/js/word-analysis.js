@@ -472,7 +472,7 @@
             own['k' + t] = 1;
             (tokens[t] = tokens[t] || []).push(si);
           });
-          segments.push({ english: joined(text), hebrew: unit.h[i] });
+          segments.push({ english: joined(text), raw: text, hebrew: unit.h[i] });
         }
       }
       cache = { segments: segments, containing: {}, words: words, tokens: tokens };
@@ -994,8 +994,115 @@
   // probability per English word, EM over the book's own segment pairs) can
   // score the alignment, which is what the reader's sketch describes.
   WA.USE_ALIGNMENT = false;
+  // Answer from the book's own probability table when the line cannot place
+  // the word, so that every word gets a rendering.
+  WA.USE_LEXICON = true;
+  WA.LEXICON_MIN_P = 0.5;
+  WA.LEXICON_MIN_N = 5;
   // How strongly the alignment prefers a word near the token's own position.
   WA.ALIGN_DRIFT = 0.8;
+
+  /**
+   * The book's own probability table: for each Hebrew token, how often each
+   * English word turns up in the passages that hold it, divided by how often
+   * the token does. This is the reader's own idea - a chance for each candidate
+   * translation, gathered from the other places the word appears - and it is
+   * what lets a word with no usable position evidence still get its most likely
+   * rendering.
+   *
+   * One pass over the book's segment pairs, cached on the chunk.
+   * @returns {{tokens:Object, segments:number}}
+   */
+  function lexiconOf(chunk) {
+    if (chunk._lexicon) return chunk._lexicon;
+    var cache = segmentsOf(chunk);
+    var counts = {};
+    var totals = {};
+    cache.segments.forEach(function (seg) {
+      var words = {};
+      englishTokens(seg.raw || seg.english).forEach(function (w) {
+        if (STOPWORDS[w] || w.length < 2) return;
+        var fam = family(w);
+        // Keep the wording the book actually uses for this family.
+        (words[fam] = words[fam] || {})[w] = 1;
+      });
+      var seen = {};
+      NS.hebrewTokens(seg.hebrew).forEach(function (token) {
+        if (seen['k' + token]) return;
+        seen['k' + token] = 1;
+        totals['k' + token] = (totals['k' + token] || 0) + 1;
+        var row = counts['k' + token] || (counts['k' + token] = {});
+        for (var w in words) {
+          var cell = row[w] || (row[w] = { n: 0, forms: {} });
+          cell.n += 1;
+          for (var form in words[w]) cell.forms[form] = (cell.forms[form] || 0) + 1;
+        }
+      });
+    });
+    var lexicon = { tokens: {}, segments: cache.segments.length };
+    Object.keys(counts).forEach(function (key) {
+      var row = counts[key];
+      var total = totals[key] || 1;
+      var best = null;
+      for (var w in row) {
+        var cell = row[w];
+        var p = cell.n / total;
+        if (!best || p > best.p) {
+          var form = w;
+          var formCount = 0;
+          for (var f in cell.forms) {
+            if (cell.forms[f] > formCount) {
+              formCount = cell.forms[f];
+              form = f;
+            }
+          }
+          best = { word: w, form: form, p: p, n: cell.n };
+        }
+      }
+      lexicon.tokens[key] = best;
+    });
+    Object.defineProperty(chunk, '_lexicon', { value: lexicon, configurable: true });
+    return lexicon;
+  }
+  WA.lexiconOf = lexiconOf;
+
+  // Grammatical words, whose rendering is a matter of the language rather than
+  // of the passage: a book's own statistics are useless for them (the commonest
+  // content word near כי is "say"), and a blank would be wrong when the answer
+  // is this well established.
+  var FUNCTION_GLOSS = {
+    'ו': 'and', 'ה': 'the', 'ב': 'in', 'ל': 'to', 'מ': 'from', 'כ': 'as', 'ש': 'that',
+    'של': 'of', 'על': 'on', 'אל': 'to', 'מן': 'from', 'כי': 'because', 'אם': 'if',
+    'לא': 'not', 'כל': 'all', 'גם': 'also', 'עם': 'with', 'אשר': 'which', 'הוא': 'he',
+    'היא': 'she', 'הם': 'they', 'הן': 'they', 'זה': 'this', 'זו': 'this', 'זאת': 'this',
+    'אלה': 'these', 'אלו': 'these', 'יש': 'there is', 'אין': 'there is not', 'או': 'or',
+    'רק': 'only', 'עוד': 'more', 'שם': 'there', 'פה': 'here', 'כן': 'yes', 'אבל': 'but',
+    'כאשר': 'when', 'למה': 'why', 'מה': 'what', 'מי': 'who', 'איך': 'how', 'אצל': 'at',
+    'בלי': 'without', 'כדי': 'in order to', 'מפני': 'because of', 'אחרי': 'after',
+    'לפני': 'before', 'תחת': 'under', 'בין': 'between', 'כמו': 'like', 'עד': 'until',
+    'כבר': 'already', 'אולי': 'perhaps', 'אף': 'even', 'לכן': 'therefore', 'שהרי': 'since',
+  };
+
+  /** A grammatical word's own gloss, or null. */
+  function functionGloss(token) {
+    var gloss = FUNCTION_GLOSS[token];
+    return gloss ? { text: gloss, label: gloss, count: 0, words: 1, grammatical: true } : null;
+  }
+
+  /** The book's own rendering of a token, when its statistics are strong enough. */
+  function lexiconRendering(chunk, token) {
+    var likely = bestRendering(chunk, token);
+    if (!likely || likely.p < WA.LEXICON_MIN_P || likely.n < WA.LEXICON_MIN_N) return null;
+    return { text: likely.form, label: likely.form, count: likely.n, words: 1, lexicon: true };
+  }
+
+  /** The book's most likely English word for a Hebrew token, or null. */
+  function bestRendering(chunk, token) {
+    var lexicon = lexiconOf(chunk);
+    var best = lexicon.tokens['k' + token];
+    if (!best || best.n < 2) return null;
+    return best;
+  }
 
   /** Dice association between one Hebrew token and one English word family. */
   function association(chunk, token, word) {
@@ -1263,6 +1370,28 @@
         }
       }
       result.primary = result.selectedCandidate || result.listing[0] || null;
+      // Nothing on the line pinned the word down: give it the rendering this
+      // book uses for it, so that every word gets an answer. A grammatical word
+      // gets its own gloss, which statistics cannot supply.
+      if (!result.primary) {
+        // The line's own translation is the local context: a rendering this
+        // word's passage does not use is another sense of the word, not this
+        // one. Nothing is offered unless the passage itself carries it.
+        var lineText = pass.line.length ? pass.line[0].literal || pass.line[0].english : '';
+        var inLine = ' ' + englishTokens(lineText).map(family).join(' ') + ' ';
+        var carries = function (text) {
+          return !lineText || inLine.indexOf(' ' + family(text) + ' ') >= 0;
+        };
+        var grammatical = functionGloss(wordInfo.word);
+        if (grammatical && !carries(grammatical.text)) grammatical = null;
+        var likely = grammatical || (WA.USE_LEXICON ? lexiconRendering(chunk, wordInfo.word) : null);
+        if (likely && !carries(likely.text)) likely = null;
+        if (likely) {
+          result.primary = likely;
+          result.listing = [likely];
+          result.mode = 'analysed';
+        }
+      }
       if (result.primary) {
         result.primary.label = originalCase(result.analysed, result.primary.text);
         result.mode = 'analysed';

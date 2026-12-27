@@ -41,6 +41,9 @@
   WA.MAX_DISTANCE = 0.3;
   // Ceiling on renderings kept as alternatives.
   WA.MAX_LISTED = 8;
+  // The same floor for a passage long enough to be a paragraph rather than a
+  // line, where co-occurrence is a weaker signal.
+  WA.MIN_ASSOCIATION_LONG = 0.45;
   // Minimum association (Dice coefficient, 0..1) between the Hebrew word and an
   // English word across the book's segments before it may be claimed. Raised
   // from 0.12: below this the pairing is a co-occurrence, not a rendering, and
@@ -648,8 +651,15 @@
         english: joined(text),
         phrases: phrasesOf(text),
         at: tokens.length > 1 ? occ.tokenIndex / (tokens.length - 1) : 0.5,
+        words: englishTokens(text).length,
       };
     });
+    // A long passage is a paragraph of translation, not a line: the same
+    // association means less there, so the bar for claiming a rendering is
+    // higher. Measured on the shipped pack, this is what keeps the answers in
+    // the Mishnah and Mishneh Torah from being half wrong.
+    var longPassage = evidence.length > 0 && evidence[0].words >= WA.ALIGN_MIN_WORDS;
+    var minAssociation = longPassage ? WA.MIN_ASSOCIATION_LONG : WA.MIN_ASSOCIATION;
 
     var found = [];
     Object.keys(offered).forEach(function (text) {
@@ -667,7 +677,7 @@
         var everywhere = Math.max(segmentsUsing(opts.chunk, text), count);
         // `count` is out of the analysed sample; scale it to all occurrences.
         c.score = (2 * count * (total / analysed)) / (total + everywhere);
-        if (c.score < WA.MIN_ASSOCIATION) return;
+        if (c.score < minAssociation) return;
       } else {
         c.score = count;
       }
@@ -984,6 +994,8 @@
   // probability per English word, EM over the book's own segment pairs) can
   // score the alignment, which is what the reader's sketch describes.
   WA.USE_ALIGNMENT = false;
+  // How strongly the alignment prefers a word near the token's own position.
+  WA.ALIGN_DRIFT = 0.8;
 
   /** Dice association between one Hebrew token and one English word family. */
   function association(chunk, token, word) {
@@ -1012,9 +1024,13 @@
     var w = [];
     for (var i = 0; i < n; i++) {
       w.push([]);
+      var expected = n > 1 ? i / (n - 1) : 0.5;
       for (var j = 0; j < m; j++) {
         var a = STOPWORDS[words[j]] ? 0 : association(chunk, tokens[i], fams[j]);
-        w[i][j] = 2 * a - 1;
+        // A word belongs near where the token sits: the two run in step, so a
+        // far-off pairing has to be much better associated to win.
+        var drift = Math.abs(expected - (m > 1 ? j / (m - 1) : 0.5));
+        w[i][j] = 2 * a - 1 - WA.ALIGN_DRIFT * drift;
       }
     }
     var GAP = -0.35;
@@ -1122,6 +1138,10 @@
     for (var k = 1; k < span.length; k++) {
       if (span[k] !== span[k - 1] + 1) return null;
     }
+    // Measured and rejected: taking the best-associated word in a window around
+    // the aligned span (to absorb alignment near-misses) hands the same common
+    // word to many tokens of a line - six words of one mishnah all answered
+    // "crop" - so the aligned span is used as it is.
     if (sure) {
       for (var q = 0; q < span.length; q++) {
         if (association(chunk, tokens[at], family(words[span[q]])) < WA.MIN_ASSOCIATION) return null;

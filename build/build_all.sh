@@ -100,7 +100,9 @@ echo "==> [3a/6] Tanach morphology and Strong's lexicon (public domain, pinned)"
 # and its part of speech; Strong's glosses that lemma. A form the pack has never
 # seen can then be answered from the lemma it belongs to, and only with a gloss
 # the reader's own line carries. Tanach only: no other book has these tags.
-./build/fetch_morph.sh build/.cache/morph
+# Called through bash: the file arrives from the editor without the executable
+# bit, and a build must not depend on how the script was committed.
+bash build/fetch_morph.sh build/.cache/morph
 python3 build/make_morph.py build/.cache/morph/oshb build/.cache/morph/HebrewStrong.xml plugin/data/morph.js
 cp plugin/data/morph.js dist/full-data/morph.js
 

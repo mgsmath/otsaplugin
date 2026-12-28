@@ -31,6 +31,7 @@
   // answers turns those gates off. Both modes carry the closed synonym list
   // and the elimination pass, which were measured as safe either way.
   WA.PRECISION = true;
+  WA.FUNCTION_MISMATCH = true;
   WA.SYNONYMS = true;
   WA.ELIMINATION = true;
   WA.ELIM_MIN_P = 0.5;
@@ -977,6 +978,9 @@
     });
     if (unique.length !== 1) return null;
     var chosen = unique[0];
+    // The same rule as every other rung: a bare function word is not the
+    // rendering of a content word.
+    if (functionWordMismatch(word, { text: chosen.text })) return null;
     return { text: chosen.text, label: chosen.text, count: 0, words: 1, fromElimination: true };
   }
 
@@ -1242,6 +1246,12 @@
     'אייכא': 'there is', 'השתא': 'now', 'לבתר': 'after', 'בתר': 'after', 'מכדי': 'since',
     'כיון': 'since', 'הואיל': 'since', 'דהיינו': 'namely', 'כלומר': 'namely',
     'דוקא': 'precisely', 'דילמא': 'perhaps',
+    // Pronouns and the prepositional pronouns, which the table above left to
+    // the statistics. Standing alone each has one rendering a translation uses,
+    // and without the gloss the pairing hands it the nearest grammar word
+    // (לו took "and", ההם took "they").
+    'לו': 'to him', 'לה': 'to her', 'ההם': 'those', 'המה': 'those',
+    'בהם': 'in them', 'להם': 'to them', 'כמוהו': 'like him',
   };
   WA.FUNCTION_GLOSS = FUNCTION_GLOSS;
 
@@ -2856,9 +2866,29 @@
     return !placed;
   }
 
+  // The function words a rendering may be, and never the whole of a content
+  // word's rendering: a participle wearing the article (השופך, המוציא) is a
+  // verb, so "out" - the particle of its own verb - is not its rendering.
+  var BARE_FUNCTION = Object.create(null);
+  ('the of and in on out to for with that a an by from at as is was were be been being it this these those which who whom whose he she they you i we not no all any his her their its my your our one there here now then so if when what how why').split(' ')
+    .forEach(function (w) { BARE_FUNCTION[w] = true; });
+
+  function functionWordMismatch(word, primary) {
+    if (!WA.FUNCTION_MISMATCH) return false;
+    if (!primary || !primary.text) return false;
+    // Only the definite form: ה+verb is the participle that wears the article,
+    // where the bare verb of the line (יצא, "went out") is a different case.
+    if (!word || word.charAt(0) !== 'ה' || word.length < 4) return false;
+    if (isParticleOnlyToken(word) || glossFor(word)) return false;
+    var words = String(primary.text).toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length !== 1) return false;
+    return !!BARE_FUNCTION[words[0]];
+  }
+
   function assignmentPrecisionBlocked(word, primary, lineOcc) {
     if (!precisionOn()) return false;
     if (!primary || !primary.text) return false;
+    if (functionWordMismatch(word, primary)) return true;
     var text = String(primary.text).toLowerCase();
     var words = text.split(/\s+/).filter(Boolean);
     if (isObjectMarkerToken(word)) return true;
@@ -3364,6 +3394,7 @@
       if (pass.line.length && assignmentOn(chunk)) {
         var assigned = assignmentFor(chunk, pass.line[0]);
         var mine = assigned[wordInfo.word];
+        if (mine && functionWordMismatch(wordInfo.word, mine)) mine = null;
         if (mine) {
           result.primary = { text: mine.text, label: mine.text, count: 1, words: mine.text.split(' ').length, assigned: true };
           result.listing = [result.primary];

@@ -1108,6 +1108,74 @@
     'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
   };
 
+  // ---- the shipped lexicon ------------------------------------------------------
+  //
+  // The pack carries a rendering table built from every book in it: Hebrew word
+  // to the English words it is rendered as, counted over the whole library. A
+  // book's own statistics cannot answer a word it uses twice; the library can.
+  // It is a fallback, and it answers only with a word the reader's own line
+  // actually uses, so a wrong-but-common rendering cannot slip in.
+  var LEXICON = null;
+  var lexiconState = 'idle';
+
+  function parseLexicon() {
+    var raw = NS.lexiconData;
+    if (!raw) return null;
+    var map = Object.create(null);
+    raw.split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      var entries = [];
+      line.slice(eq + 1).split(',').forEach(function (item) {
+        var colon = item.lastIndexOf(':');
+        if (colon < 1) return;
+        entries.push({ form: item.slice(0, colon), p: Number(item.slice(colon + 1)) / 100 });
+      });
+      if (entries.length) map[line.slice(0, eq)] = entries;
+    });
+    return map;
+  }
+
+  function ensureLexicon() {
+    if (lexiconState !== 'idle') return;
+    lexiconState = 'loading';
+    if (typeof document === 'undefined' || !document.createElement) {
+      lexiconState = 'absent';
+      return;
+    }
+    var el = document.createElement('script');
+    el.src = 'data/lexicon.js';
+    el.async = false;
+    el.onload = function () {
+      LEXICON = parseLexicon();
+      lexiconState = LEXICON ? 'ready' : 'absent';
+    };
+    el.onerror = function () {
+      lexiconState = 'absent';
+    };
+    document.head.appendChild(el);
+  }
+
+  /** Hand the table straight in (tests, and a pack that inlines it). */
+  WA.loadLexiconData = function (raw) {
+    NS.lexiconData = raw;
+    LEXICON = parseLexicon();
+    lexiconState = LEXICON ? 'ready' : 'absent';
+    return !!LEXICON;
+  };
+
+  /** The lexicon's entries for a token, allowing one leading prefix letter. */
+  function lexiconEntries(token) {
+    if (!LEXICON) return null;
+    var hit = LEXICON[token];
+    if (hit) return hit;
+    if (token.length > 4 && 'והבכלמשד'.indexOf(token.charAt(0)) >= 0) {
+      return LEXICON[token.slice(1)] || null;
+    }
+    return null;
+  }
+
   // ---- monotone segmentation DP -------------------------------------------------
   //
   // One line, read as a whole: every Hebrew word takes a span of English words
@@ -1592,6 +1660,23 @@
           }
         }
       }
+      // Last resort: the library's own rendering table. It answers only with a
+      // word this line actually uses, which is what keeps it honest.
+      if (!result.primary && pass.line.length) {
+        var entries = lexiconEntries(wordInfo.word);
+        if (entries) {
+          var lineEnglish3 = pass.line[0].literal || pass.line[0].english || '';
+          var lineWords3 = ' ' + englishTokens(lineEnglish3).join(' ') + ' ';
+          for (var le = 0; le < entries.length; le++) {
+            if (lineWords3.indexOf(' ' + entries[le].form + ' ') >= 0) {
+              result.primary = { text: entries[le].form, label: entries[le].form, count: 0, words: entries[le].form.split(' ').length, fromLexicon: true };
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+              break;
+            }
+          }
+        }
+      }
       if (result.primary) {
         result.primary.label = originalCase(result.analysed, result.primary.text);
         result.mode = 'analysed';
@@ -1843,4 +1928,6 @@
     }
     return false;
   };
+  // The rendering table is small and shared; fetch it once, in the background.
+  ensureLexicon();
 })();

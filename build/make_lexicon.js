@@ -1,0 +1,100 @@
+/* Build the cross-book rendering lexicon that ships with the plugin.
+ *
+ *   node build/make_lexicon.js <data-dir> <out-file>
+ *
+ * <data-dir> is the directory of built chunk-*.js files (dist/full-data). For
+ * every short segment (<= 20 Hebrew tokens, where a word's place in the line
+ * still means something) each Hebrew token votes for the English words nearest
+ * its proportional position; over the whole library the noise averages out and
+ * the surviving pairs are the renderings worth shipping. Stop words are left
+ * out of the English side: they belong to the grammar table, not here.
+ *
+ * The output is one line per token, "token=form:prob,form:prob", which the
+ * plugin parses on first use.
+ */
+
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const HEB = /[\u0590-\u05FF]/;
+const NQ = /[\u0591-\u05c7]/g;
+const STOP = new Set(('the a an and or of to in on for with by at from as is are was were be been being ' +
+  'it its this that these those he she they we you i his her their our your my him them us me ' +
+  'not if but than then when while which who whom whose what where into over under upon per ' +
+  'so even thus hence do does did have has had himself herself itself themselves shall will ' +
+  'would thou thee thy').split(' '));
+function hebrewTokens(t){const s=String(t||'').replace(NQ,'').replace(/\{[^}]*\}/g,' ').replace(/<[^>]*>/g,' ').replace(/[\u05be\u2010-\u2015]/g,' ').replace(/[0-9]/g,'').replace(/[,.:;!?()[\]{}"']/g,' ');return s.split(/\s+/).filter(x=>x&&HEB.test(x));}
+function englishTokens(t){const s=String(t||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[0-9]+/g,' ');return (s.match(/[a-z]+(?:'[a-z]+)*/g)||[]).filter(w=>!STOP.has(w)&&w.length>1);}
+function family(w){if(w.length<=3)return w;let t=w.endsWith("'s")?w.slice(0,-2):w;if(t.length>4&&t.endsWith('ies'))t=t.slice(0,-3)+'y';else if(t.length>4&&/(ches|shes|sses|xes)$/.test(t))t=t.slice(0,-2);else if(t.length>3&&/[^su]s$/.test(t))t=t.slice(0,-1);if(t.length>5&&t.endsWith('ing'))t=t.slice(0,-3).replace(/([^aeiouls])\1$/,'$1');else if(t.length>4&&t.endsWith('ed'))t=t.slice(0,-2).replace(/([^aeiouls])\1$/,'$1');if(t.length>3&&t.endsWith('e'))t=t.slice(0,-1);return t;}
+function parseChunk(file){const raw=fs.readFileSync(file,'utf8');const s=raw.indexOf('{'),e=raw.lastIndexOf('}');if(s<0||e<0)return null;try{return JSON.parse(raw.slice(s,e+1));}catch(err){return null;}}
+
+const dataDir=process.argv[2], outFile=process.argv[3];
+const files=fs.readdirSync(dataDir).filter(f=>f.startsWith('chunk-')&&f.endsWith('.js')).sort();
+const tokens=Object.create(null);   // token -> {fam: count}
+const totals=Object.create(null);
+const formOf=Object.create(null);   // fam -> most common surface form
+
+function prune(keep){
+  for(const tok in tokens){
+    const row=tokens[tok];
+    const keys=Object.keys(row);
+    if(keys.length>keep){
+      keys.sort((a,b)=>row[b]-row[a]);
+      for(let i=keep;i<keys.length;i++) delete row[keys[i]];
+    }
+  }
+}
+let processed=0;
+for(const f of files){
+  const chunk=parseChunk(path.join(dataDir,f));
+  processed++;
+  if(!chunk||!chunk.units) continue;
+  for(const unit of chunk.units){
+    if(!unit.h) continue;
+    for(let s=0;s<unit.h.length;s++){
+      const he=unit.h[s], en=unit.e&&unit.e[s];
+      if(!he||!en) continue;
+      const toks=hebrewTokens(he), words=englishTokens(en);
+      if(!toks.length||!words.length) continue;
+      if(toks.length>20) continue;
+      const fams=words.map(family);
+      for(let i=0;i<toks.length;i++){
+        const at=toks.length>1?i/(toks.length-1):0.5;
+        const centre=at*(fams.length-1);
+        const lo=Math.max(0,Math.floor(centre)-1), hi=Math.min(fams.length-1,Math.ceil(centre)+1);
+        const row=tokens[toks[i]]||(tokens[toks[i]]=Object.create(null));
+        totals[toks[i]]=(totals[toks[i]]||0)+1;
+        const seen={};
+        for(let k=lo;k<=hi;k++){
+          const fam=fams[k];
+          if(seen[fam])continue; seen[fam]=1;
+          row[fam]=(row[fam]||0)+1;
+          if(!formOf[fam]) formOf[fam]=words[k];
+        }
+      }
+    }
+  }
+  if(processed%100===0) prune(8);
+}
+prune(6);
+
+const MIN_TOTAL=8, MIN_P=0.3, KEEP=3;
+const out=[];
+let kept=0;
+for(const tok in tokens){
+  const total=totals[tok]||1;
+  if(total<MIN_TOTAL) continue;
+  const row=tokens[tok];
+  const entries=Object.keys(row).map(f=>[f,row[f]/total,row[f]]).filter(e=>e[1]>=MIN_P&&e[2]>=5).sort((a,b)=>b[1]-a[1]).slice(0,KEEP);
+  if(!entries.length) continue;
+  kept++;
+  out.push(tok+'='+entries.map(e=>formOf[e[0]]+':'+Math.round(e[1]*100)).join(','));
+}
+const body=out.join('\n');
+fs.writeFileSync(outFile,'window.__OTZ_EN.lexicon("'+'x'+'",function(){return "'+''+'";});\n'+body);
+fs.writeFileSync(outFile,
+  '/* Built by build/make_lexicon.js from the pack this ships with. */\n' +
+  'window.__OTZ_EN = window.__OTZ_EN || {};\n' +
+  'window.__OTZ_EN.lexiconData = ' + JSON.stringify(body) + ';\n');
+process.stdout.write('files ' + processed + ' tokens ' + Object.keys(tokens).length + ' kept ' + kept +
+  ' bytes ' + fs.statSync(outFile).size + '\n');

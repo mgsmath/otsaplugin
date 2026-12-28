@@ -81,7 +81,14 @@ python3 build/pipeline.py \
   --plugin-data dist/full-data --no-fidelity --stages "$ALL_STAGES" --policy include-nc \
   --commit "$COMMIT" --commit-date "$COMMIT_DATE"
 
-echo "==> [3/6] create range-readable .otzenpack for works not bundled with Lite"
+echo "==> [3/6] rendering lexicon (Hebrew word -> English words, counted over the whole library)"
+# Built from the chunks this pack ships with, so it always describes the text
+# the reader actually has. A book's own statistics cannot answer a word it uses
+# twice; the library can. The plugin loads it as a fallback only.
+node build/make_lexicon.js plugin/data plugin/data/lexicon.js
+node build/make_lexicon.js dist/full-data dist/full-data/lexicon.js
+
+echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"
 python3 build/make_otzenpack.py --pack-dir dist/extended-pack \
   --exclude-manifest dist/pack/manifest.json --out dist/otsaplugin-extended.otzenpack
 

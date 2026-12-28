@@ -1110,6 +1110,7 @@
     'הרי': 'behold', 'קאמר': 'says', 'תניא': 'it is taught', 'תנו': 'the Sages taught',
     'מתניתין': 'the mishnah', 'דתנן': 'as we learned', 'אמרי': 'they say', 'אמר': 'said',
     'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
+    'אתה': 'you', 'עליו': 'upon', 'עליה': 'upon', 'עליהם': 'upon', 'עלינו': 'upon',
   };
   WA.FUNCTION_GLOSS = FUNCTION_GLOSS;
 
@@ -1837,9 +1838,11 @@
     // The passage's English pool leaves out the grammar words: they belong to
     // the particle table, and letting them in lets a content word take "of" or
     // "the" as its answer.
-    var en = englishTokens(lineObj.literal || lineObj.english || '').filter(function (w) {
-      return !ASSIGN_STOP[w];
-    });
+    // Every word of the line is a candidate, grammar words included: a particle's
+    // answer ("not", "which", "upon") is one of them, and dropping them made every
+    // particle blank or wrong. A content word is barred from a grammar word's slot
+    // below instead, which is what keeps precision.
+    var en = englishTokens(lineObj.literal || lineObj.english || '');
     ASSIGN_CACHE[key] = out;
     if (!he.length || !en.length || he.length > 40 || en.length > 60) return out;
     var n = he.length, m = en.length;
@@ -1858,6 +1861,7 @@
           part.replace(/[^a-z' -]/g, '').trim().split(/\s+/).forEach(function (w) { if (w) sensesSet[w] = true; });
         });
       }
+      var gloss = WA.FUNCTION_GLOSS[he[i]];
       var row = [];
       for (j = 0; j < m; j++) {
         var w = en[j];
@@ -1867,6 +1871,10 @@
         if (sensesSet[w]) s = Math.max(s, -1.5) + 0.4;
         var pos = Math.abs((i / Math.max(1, n - 1)) - (j / Math.max(1, m - 1)));
         s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.4 * pos;
+        // A grammar word's slot belongs to a grammar word: a content word may not
+        // take it, and a particle whose gloss this line carries prefers it.
+        if (ASSIGN_STOP[w] && !gloss) s = -99;
+        if (gloss && w === gloss) s = Math.max(s, 0) + 2;
         row.push(s);
       }
       S.push(row);

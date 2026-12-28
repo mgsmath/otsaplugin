@@ -287,6 +287,17 @@
           return [run[0], owns(route.sourceIds, run[1]) ? route.sourceIds[run[1]] : -1];
         }) });
       }) });
+    }).then(function (payload) {
+      // The book is open and the reader is looking at it: build the word
+      // analysis indexes now, so the first right-click is not the slow one.
+      // After the reader has the book, not before it: the indexes cost a second
+      // or two on a large tractate, and the book must not wait for them.
+      if (NS.WordAnalysis && NS.WordAnalysis.warm) {
+        setTimeout(function () {
+          NS.WordAnalysis.warm(payload);
+        }, 0);
+      }
+      return payload;
     }).catch(function (err) {
       route.result = null;
       throw err;

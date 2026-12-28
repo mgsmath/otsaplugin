@@ -25,6 +25,25 @@
 
   // Fewer Hebrew occurrences than this cannot support an isolation claim.
   WA.MIN_OCCURRENCES = 3;
+
+  // The reader's one switch: "more accurate" (the default) or "more answers".
+  // Precision keeps every gate that blanks a word the passage cannot place;
+  // answers turns those gates off. Both modes carry the closed synonym list
+  // and the elimination pass, which were measured as safe either way.
+  WA.PRECISION = true;
+  WA.SYNONYMS = true;
+  WA.ELIMINATION = true;
+  WA.ELIM_MIN_P = 0.5;
+  WA.ELIM_USE_DICT = false;
+  WA.ELIM_MIN_SCORE = 0.62;
+
+  /** Whether the precision gates are on: the default, unless the reader asked
+   *  for more answers in the settings. */
+  function precisionOn() {
+    if (WA.PRECISION === false) return false;
+    return !(NS.settings && NS.settings.answers === true);
+  }
+  WA.precisionOn = precisionOn;
   // Ceiling on passages fed to the analysis: the nearest to the reader's line
   // first, working outwards (spread across the book when there is no line).
   WA.MAX_ANALISED = 60;
@@ -859,6 +878,108 @@
     return null;
   }
 
+  /** The English line that belongs to this Hebrew line, from the occurrences. */
+  function englishForLine(occurrences, hebrewLine) {
+    for (var i = 0; i < (occurrences || []).length; i++) {
+      var u = occurrences[i].unit || {};
+      var H = u.h || [], E = u.e || [];
+      for (var j = 0; j < H.length; j++) if (H[j] === hebrewLine) return E[j] || '';
+    }
+    return '';
+  }
+
+  /**
+   * Fill a blank by elimination: only the English words of the reader's line
+   * that no other Hebrew word has claimed are considered, and only against the
+   * candidates this word already has from the tables. Each free word is scored
+   * on meaning (1 for the candidate itself, less for each step out along the
+   * relation list) and on position (how near it sits to where this Hebrew word
+   * sits in its line); one hit above the bar, or nothing.
+   */
+  function eliminationAnswer(word, hebrewLine, englishLine, chunk) {
+    if (!word || !hebrewLine || !englishLine) return null;
+    var hebTokens = NS.hebrewTokens(hebrewLine);
+    var engTokens = englishTokens(englishLine);
+    if (!engTokens.length) return null;
+    var claimed = {};
+    var claim = function (form) {
+      var parts = String(form || '').toLowerCase().split(' ').filter(Boolean);
+      if (!parts.length) return;
+      for (var i = 0; i + parts.length <= engTokens.length; i++) {
+        var ok = true;
+        for (var j = 0; j < parts.length; j++) {
+          if (engTokens[i + j].toLowerCase() !== parts[j]) { ok = false; break; }
+        }
+        if (ok) { claimed[i] = true; return; }
+      }
+    };
+    for (var t = 0; t < hebTokens.length; t++) {
+      if (hebTokens[t] === word) continue;
+      var entries = alignmentEntries(hebTokens[t]) || [];
+      for (var e = 0; e < entries.length; e++) {
+        if (entries[e].p < WA.ALIGN_MIN_P) continue;
+        claim(entries[e].form);
+      }
+    }
+    var free = [];
+    for (var f0 = 0; f0 < engTokens.length; f0++) if (!claimed[f0]) free.push(f0);
+    if (!free.length) return null;
+    var candidates = [];
+    var mine = alignmentEntries(word) || [];
+    for (var m = 0; m < mine.length; m++) if (mine[m].p >= WA.ELIM_MIN_P) candidates.push(mine[m].form);
+    var gloss = null;
+    try { if (typeof glossFor === 'function') gloss = glossFor(word); } catch (e) { gloss = null; }
+    if (gloss) String(gloss).split(/[,;\/]/).forEach(function (g) {
+      var g2 = g.replace(/[^a-z' -]/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (g2) candidates.push(g2);
+    });
+    var senses = [];
+    try { if (typeof dictionarySenses === 'function') senses = dictionarySenses(word) || []; } catch (e) { senses = []; }
+    if (WA.ELIM_USE_DICT) for (var d = 0; d < senses.length; d++) {
+      String(senses[d]).split(/[,;\/]/).forEach(function (g) {
+        var g2 = g.replace(/[^a-z' -]/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (g2 && g2.split(' ').length <= 2) candidates.push(g2);
+      });
+    }
+    if (!candidates.length) return null;
+    var hebIndex = -1;
+    for (var h = 0; h < hebTokens.length; h++) if (hebTokens[h] === word) { hebIndex = h; break; }
+    var hebRel = hebTokens.length > 1 && hebIndex >= 0 ? hebIndex / (hebTokens.length - 1) : 0.5;
+    var hits = [];
+    for (var c = 0; c < candidates.length; c++) {
+      var cand = candidates[c].toLowerCase();
+      var candFam = family(cand), candFlat = comparativeStem(cand);
+      var group = WA.SYNONYMS ? synonymGroupWide(cand) : null;
+      for (var f = 0; f < free.length; f++) {
+        var w5 = engTokens[free[f]].toLowerCase();
+        var wFam = family(w5), wFlat = comparativeStem(w5);
+        var meaning = 0;
+        if (w5 === cand) meaning = 1;
+        else if (wFam === candFam || wFlat === candFlat) meaning = 0.9;
+        else if (group) {
+          for (var g3 = 0; g3 < group.length; g3++) {
+            if (family(group[g3]) === wFam || comparativeStem(group[g3]) === wFlat) { meaning = Math.max(0.3, 0.85 - 0.1 * g3); break; }
+          }
+        }
+        if (!meaning) continue;
+        var engRel = engTokens.length > 1 ? free[f] / (engTokens.length - 1) : 0.5;
+        var position = 1 - Math.abs(engRel - hebRel);
+        var score = 0.6 * meaning + 0.4 * position;
+        if (score >= WA.ELIM_MIN_SCORE) hits.push({ index: free[f], text: engTokens[free[f]], candidate: cand, score: score });
+      }
+    }
+    hits.sort(function (a, b) { return b.score - a.score; });
+    var seen = {};
+    var unique = hits.filter(function (h) {
+      if (seen[h.index]) return false;
+      seen[h.index] = true;
+      return true;
+    });
+    if (unique.length !== 1) return null;
+    var chosen = unique[0];
+    return { text: chosen.text, label: chosen.text, count: 0, words: 1, fromElimination: true };
+  }
+
   /** The occurrences whose English uses `text`, in any of its forms. */
   WA.passagesFor = function (occurrences, text) {
     if (!text) return occurrences;
@@ -1111,8 +1232,111 @@
     'מתניתין': 'the mishnah', 'דתנן': 'as we learned', 'אמרי': 'they say', 'אמר': 'said',
     'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
     'אתה': 'you', 'עליו': 'upon', 'עליה': 'upon', 'עליהם': 'upon', 'עלינו': 'upon',
+    // A few plain particles the table above missed, Hebrew and Aramaic alike.
+    // Each gloss is the one rendering a translation actually uses for the word
+    // standing alone; a word whose rendering depends on its neighbours (היינו,
+    // בזמן) is left to the statistics rather than guessed here.
+    'אך': 'only', 'פן': 'lest', 'שמא': 'perhaps', 'יען': 'because', 'טרם': 'before',
+    'קודם': 'before', 'ביני': 'between', 'ביניהם': 'between', 'עליך': 'upon', 'עליכם': 'upon',
+    'איהו': 'he', 'איהי': 'she', 'אינון': 'they', 'אתון': 'you', 'היכא': 'where',
+    'אייכא': 'there is', 'השתא': 'now', 'לבתר': 'after', 'בתר': 'after', 'מכדי': 'since',
+    'כיון': 'since', 'הואיל': 'since', 'דהיינו': 'namely', 'כלומר': 'namely',
+    'דוקא': 'precisely', 'דילמא': 'perhaps',
   };
   WA.FUNCTION_GLOSS = FUNCTION_GLOSS;
+
+  /**
+   * A token's own grammatical gloss, or null. A leading ו (and) does not stop
+   * a particle being itself: ומאי is מאי with "and" in front of it, and the
+   * one word it can answer in this line is still "what". Only ו is undressed
+   * this way, because every other one-letter prefix is a particle in its own
+   * right whose meaning a stripped gloss would silently drop.
+   */
+  function glossFor(token) {
+    var gloss = FUNCTION_GLOSS[token];
+    if (gloss) return gloss;
+    if (token && token.length > 2 && token.charAt(0) === 'ו') {
+      gloss = FUNCTION_GLOSS[token.slice(1)];
+      if (gloss) return gloss;
+    }
+    return null;
+  }
+  WA.glossFor = glossFor;
+
+  // Other grammar words a particle is honestly rendered by, beside its own
+  // gloss above. A particle is never left to take a grammar word merely
+  // because it is the nearest one (כי next to "the book" is not "the"): in
+  // the assignment a particle may take a grammar word only when it is its
+  // gloss or one of these. The list is kept to senses the word really
+  // carries standing alone, which is what stops כי answering "the" on a
+  // line where it means "that" while still letting it answer "that".
+  var PARTICLE_ALTS = {
+    'כי': ['that', 'for', 'when', 'since'],
+    'אם': ['whether'],
+    'אשר': ['that', 'who'],
+    'ש': ['which', 'who'],
+    'מה': ['why'],
+    'בין': ['whether'],
+    'ביני': ['whether'],
+    'אלא': ['but', 'except'],
+    'על': ['upon', 'over'],
+    'אל': ['not'],
+    'מן': ['of'],
+    'אין': ['not', 'no'],
+    'לית': ['not', 'no'],
+    'יש': ['there', 'is'],
+    'איכא': ['there'],
+    'אייכא': ['there'],
+    'אית': ['there'],
+    'הוא': ['it'],
+    'היא': ['it'],
+    'זה': ['it'],
+    'זאת': ['it'],
+    'זו': ['it'],
+    'אלה': ['those'],
+    'אלו': ['those'],
+    'כן': ['so'],
+    'אף': ['also'],
+    'לכן': ['so'],
+    'כאשר': ['as'],
+    'כדי': ['to', 'so'],
+    'מפני': ['because'],
+    'מנא': ['where', 'from'],
+    'למאי': ['for', 'what'],
+    'מינה': ['from'],
+    'בינייהו': ['between'],
+    'קמיה': ['before'],
+    'והא': ['behold'],
+    'מתניתין': ['mishnah'],
+    'תניא': ['taught'],
+    'דתנן': ['learned'],
+    'כיון': ['when'],
+    'דלמא': ['maybe'],
+    'דילמא': ['maybe'],
+    'אפלו': ['also'],
+    'אפילו': ['also'],
+    'גם': ['even'],
+    'עוד': ['still'],
+  };
+  var PARTICLE_ALT_SETS = Object.create(null);
+  Object.keys(PARTICLE_ALTS).forEach(function (token) {
+    var set = Object.create(null);
+    PARTICLE_ALTS[token].forEach(function (w) {
+      set[w] = true;
+    });
+    PARTICLE_ALT_SETS[token] = set;
+  });
+
+  /** The set of alternate grammar glosses for a token (empty when none). */
+  function particleAltsFor(token) {
+    var set = token ? PARTICLE_ALT_SETS[token] : null;
+    if (set) return set;
+    if (token && token.length > 2 && token.charAt(0) === 'ו') {
+      set = PARTICLE_ALT_SETS[token.slice(1)];
+      if (set) return set;
+    }
+    return Object.create(null);
+  }
 
   // ---- the shipped lexicon ------------------------------------------------------
   //
@@ -1130,7 +1354,10 @@
   WA.LEXICON_MIN_CONFIDENCE = 0.35;
 
   function parseLexicon() {
-    var raw = NS.lexiconData;
+    // The shipped data files set window.__OTZ_EN.lexiconData; a pack that
+    // inlines the table sets NS.lexiconData instead. Read either, or the
+    // shipped lexicon is loaded and then never seen.
+    var raw = NS.lexiconData || (window.__OTZ_EN && window.__OTZ_EN.lexiconData);
     if (!raw) return null;
     var map = Object.create(null);
     raw.split('\n').forEach(function (line) {
@@ -1188,6 +1415,7 @@
     NS.lexiconData = raw;
     LEXICON = parseLexicon();
     lexiconState = LEXICON ? 'ready' : 'absent';
+    clearAssignRows();
     return !!LEXICON;
   };
 
@@ -1210,7 +1438,7 @@
   }
 
   function parseDictionary() {
-    var raw = NS.dictionaryData;
+    var raw = NS.dictionaryData || (window.__OTZ_EN && window.__OTZ_EN.dictionaryData);
     if (!raw) return null;
     var map = Object.create(null);
     raw.split('\n').forEach(function (line) {
@@ -1247,11 +1475,24 @@
     NS.dictionaryData = raw;
     DICTIONARY = parseDictionary();
     dictionaryState = DICTIONARY ? 'ready' : 'absent';
+    // Sense token sets are derived from the table; a new table voids them.
+    senseTokenCache = Object.create(null);
+    senseTokenCacheSize = 0;
+    clearAssignRows();
     return !!DICTIONARY;
   };
 
-  /** The dictionary's senses for a token, undressed the way the lexicon is. */
-  function dictionarySenses(token) {
+  /**
+   * The dictionary's senses for a token as written, undressed the way the
+   * lexicon is — but by the longest attested stem, not the first strip
+   * that hits. First-hit undressing strips ושמירתן by וש+ן to מירת
+   * ("must, juice"), an unrelated word, because the two-letter prefixes
+   * are tried first; the longest stem that the dictionary actually lists
+   * (שמירת, via ו alone) is the word the reader clicked a form of.
+   * Ties go to the lighter undressing, then to prefix-before-suffix, as
+   * before.
+   */
+  function dictionarySensesRaw(token) {
     if (!DICTIONARY) {
       ensureDictionary();
       return null;
@@ -1259,29 +1500,151 @@
     var hit = DICTIONARY[token];
     if (hit) return hit;
     if (token.length < 4) return null;
+    var best = null;
+    var bestLen = -1;
+    var bestCost = Infinity;
+    function consider(stem, cost) {
+      if (!DICTIONARY[stem]) return;
+      if (stem.length > bestLen || (stem.length === bestLen && cost < bestCost)) {
+        best = stem;
+        bestLen = stem.length;
+        bestCost = cost;
+      }
+    }
     var i;
+    var j;
     for (i = 0; i < LEX_PREFIXES.length; i++) {
       var pre = LEX_PREFIXES[i];
       if (token.indexOf(pre) !== 0) continue;
       var rest = token.slice(pre.length);
       if (rest.length < 3) continue;
-      if (DICTIONARY[rest]) return DICTIONARY[rest];
-      for (var j = 0; j < LEX_SUFFIXES.length; j++) {
+      consider(rest, pre.length);
+      for (j = 0; j < LEX_SUFFIXES.length; j++) {
         var suf = LEX_SUFFIXES[j];
         if (rest.length - suf.length < 3) continue;
         if (rest.slice(-suf.length) !== suf) continue;
-        var stem = rest.slice(0, -suf.length);
-        if (DICTIONARY[stem]) return DICTIONARY[stem];
+        consider(rest.slice(0, -suf.length), pre.length + suf.length);
       }
     }
-    for (var k = 0; k < LEX_SUFFIXES.length; k++) {
-      var s2 = LEX_SUFFIXES[k];
+    for (i = 0; i < LEX_SUFFIXES.length; i++) {
+      var s2 = LEX_SUFFIXES[i];
       if (token.length - s2.length < 3) continue;
       if (token.slice(-s2.length) !== s2) continue;
-      var bare = token.slice(0, -s2.length);
-      if (DICTIONARY[bare]) return DICTIONARY[bare];
+      consider(token.slice(0, -s2.length), s2.length);
+    }
+    return best ? DICTIONARY[best] : null;
+  }
+
+  /**
+   * The Hebrew headword a sense names instead of glossing: "third-person
+   * feminine singular future of קָרַב" is a parse of תקרב, not a meaning of
+   * it, and its meaning is whatever קרב is glossed as. The last Hebrew word
+   * of the sense, unpointed, or null when the sense carries no Hebrew.
+   */
+  function lemmaOfSense(sense) {
+    if (!sense || !/[\u0590-\u05FF]/.test(sense)) return null;
+    var tokens = NS.normalizeHebrew(sense).split(/\s+/);
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (/^[\u0590-\u05FF]+$/.test(tokens[i])) return tokens[i];
     }
     return null;
+  }
+
+  /**
+   * A token's senses with the senses of any lemma they parse to appended
+   * (two rounds of following, each lemma once). תקרב therefore carries
+   * קרב's "to join, come near, be near" beside its own parse, and אדמת
+   * carries אדמה's. A sense that only names a lemma contributes no English
+   * of its own — its parse words ("third person feminine singular future")
+   * are not meanings and must not be offered as answers.
+   */
+  function expandLemmaSenses(token, raw) {
+    var out = (raw || []).slice();
+    if (!out.length) return out;
+    var seen = Object.create(null);
+    seen['k' + token] = true;
+    for (var round = 0; round < 2; round++) {
+      var added = false;
+      for (var i = 0; i < out.length; i++) {
+        var lemma = lemmaOfSense(out[i]);
+        if (!lemma || seen['k' + lemma]) continue;
+        seen['k' + lemma] = true;
+        var senses = dictionarySensesRaw(lemma);
+        if (!senses) continue;
+        senses.forEach(function (s) {
+          if (out.indexOf(s) < 0) {
+            out.push(s);
+            added = true;
+          }
+        });
+      }
+      if (!added) break;
+    }
+    return out;
+  }
+
+  /** The dictionary's senses for a token, parses followed to their lemmas. */
+  function dictionarySenses(token) {
+    var raw = dictionarySensesRaw(token);
+    if (!raw) return raw;
+    return expandLemmaSenses(token, raw);
+  }
+
+  // Sense words read as evidence for the assignment, split by where they
+  // came from: a token's own senses (`direct`) weigh more than a lemma's
+  // (`lemma`), because a parse is one step removed from the word written.
+  // Grammar words inside a sense phrase ("the Greek letter Chi", "to be
+  // near") are not evidence for anything and are dropped, as is every word
+  // of a sense that carries Hebrew — that sense is a parse, handled above.
+  var senseTokenCache = Object.create(null);
+  var senseTokenCacheSize = 0;
+
+  function senseClauseTokens(clause, into) {
+    if (/[\u0590-\u05FF]/.test(clause)) return;
+    if (
+      /\b(person|singular|plural|masculine|feminine)\b/.test(clause) &&
+      /\b(future|past|perfect|imperfect)\b/.test(clause)
+    ) {
+      return;
+    }
+    String(clause)
+      .toLowerCase()
+      .replace(/[^a-z' ]+/g, ' ')
+      .split(/\s+/)
+      .forEach(function (w) {
+        if (!w || w.length < 2) return;
+        if (w.slice(-2) === "'s") w = w.slice(0, -2);
+        if (STOPWORDS[w]) return;
+        into[w] = true;
+      });
+  }
+
+  function senseTokenSets(token) {
+    var hit = senseTokenCache['k' + token];
+    if (hit) return hit;
+    var direct = Object.create(null);
+    var lemma = Object.create(null);
+    var raw = dictionarySensesRaw(token) || [];
+    raw.forEach(function (sense) {
+      String(sense).split(/[,;\/]/).forEach(function (clause) {
+        senseClauseTokens(clause, direct);
+      });
+    });
+    expandLemmaSenses(token, raw)
+      .slice(raw.length)
+      .forEach(function (sense) {
+        String(sense).split(/[,;\/]/).forEach(function (clause) {
+          var patch = Object.create(null);
+          senseClauseTokens(clause, patch);
+          for (var w in patch) if (!direct[w]) lemma[w] = true;
+        });
+      });
+    var out = { direct: direct, lemma: lemma };
+    if (senseTokenCacheSize < 8000) {
+      senseTokenCache['k' + token] = out;
+      senseTokenCacheSize++;
+    }
+    return out;
   }
 
   // ---- the statistical alignment table -------------------------------------------
@@ -1297,20 +1660,42 @@
   WA.USE_ALIGN_TABLE = null;
 
   function parseAlignment() {
-    var raw = NS.alignmentData;
+    var raw = NS.alignmentData || (window.__OTZ_EN && window.__OTZ_EN.alignmentData);
     if (!raw) return null;
     var map = Object.create(null);
-    raw.split('\n').forEach(function (line) {
-      if (!line) return;
-      var eq = line.indexOf('=');
-      if (eq < 1) return;
+    function offer(hebrew, text) {
       var entries = [];
-      line.slice(eq + 1).split(',').forEach(function (item) {
+      String(text || '').split(',').forEach(function (item) {
         var colon = item.lastIndexOf(':');
         if (colon < 1) return;
         entries.push({ form: item.slice(0, colon), p: Number(item.slice(colon + 1)) });
       });
-      if (entries.length) map[line.slice(0, eq)] = entries;
+      if (entries.length) map[hebrew] = entries;
+    }
+    // The table reaches us three ways: handed in as an object, built into a
+    // pack as a JSON object, or as "hebrew=form:p,..." lines. Read all
+    // three, or a pack built by build/make_alignment.py (a JSON object)
+    // parses to nothing and the score's first term silently vanishes.
+    if (typeof raw === 'object') {
+      for (var hebrew in raw) offer(hebrew, raw[hebrew]);
+      return Object.keys(map).length ? map : null;
+    }
+    var text = String(raw);
+    var trimmed = text.replace(/^\s+/, '');
+    if (trimmed.charAt(0) === '{') {
+      try {
+        var parsed = JSON.parse(trimmed);
+        for (var key in parsed) offer(key, parsed[key]);
+        return Object.keys(map).length ? map : null;
+      } catch (err) {
+        return null;
+      }
+    }
+    text.split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      offer(line.slice(0, eq), line.slice(eq + 1));
     });
     return map;
   }
@@ -1340,6 +1725,7 @@
     NS.alignmentData = raw;
     ALIGNMENT = parseAlignment();
     alignmentState = ALIGNMENT ? 'ready' : 'absent';
+    clearAssignRows();
     return !!ALIGNMENT;
   };
 
@@ -1370,35 +1756,50 @@
   var LEX_PREFIXES = ['וה', 'וב', 'ול', 'ומ', 'וש', 'כש', 'מה', 'ו', 'ה', 'ב', 'כ', 'ל', 'מ', 'ש', 'ד', 'ק'];
   var LEX_SUFFIXES = ['יהם', 'יהן', 'יכם', 'יכן', 'ינו', 'אני', 'ים', 'ות', 'יו', 'יה', 'יך', 'כם', 'כן', 'ין', 'י', 'ך', 'ם', 'ן', 'ה', 'ת', 'א'];
 
-  /** The lexicon's entries for a token, undressed to the stem the library uses. */
+  /**
+   * The lexicon's entries for a token, undressed to the stem the library
+   * uses — by the longest attested stem, for the same reason as the
+   * dictionary above: first-hit stripping can land on a shorter,
+   * unrelated stem that happens to be in the table.
+   */
   function lexiconEntries(token) {
     if (!LEXICON) return null;
     var hit = LEXICON[token];
     if (hit) return hit;
     if (token.length < 4) return null;
+    var best = null;
+    var bestLen = -1;
+    var bestCost = Infinity;
+    function consider(stem, cost) {
+      if (!LEXICON[stem]) return;
+      if (stem.length > bestLen || (stem.length === bestLen && cost < bestCost)) {
+        best = stem;
+        bestLen = stem.length;
+        bestCost = cost;
+      }
+    }
     var i;
+    var j;
     for (i = 0; i < LEX_PREFIXES.length; i++) {
       var pre = LEX_PREFIXES[i];
       if (token.indexOf(pre) !== 0) continue;
       var rest = token.slice(pre.length);
       if (rest.length < 3) continue;
-      if (LEXICON[rest]) return LEXICON[rest];
-      for (var j = 0; j < LEX_SUFFIXES.length; j++) {
+      consider(rest, pre.length);
+      for (j = 0; j < LEX_SUFFIXES.length; j++) {
         var suf = LEX_SUFFIXES[j];
         if (rest.length - suf.length < 3) continue;
         if (rest.slice(-suf.length) !== suf) continue;
-        var stem = rest.slice(0, -suf.length);
-        if (LEXICON[stem]) return LEXICON[stem];
+        consider(rest.slice(0, -suf.length), pre.length + suf.length);
       }
     }
-    for (var k = 0; k < LEX_SUFFIXES.length; k++) {
-      var s2 = LEX_SUFFIXES[k];
+    for (i = 0; i < LEX_SUFFIXES.length; i++) {
+      var s2 = LEX_SUFFIXES[i];
       if (token.length - s2.length < 3) continue;
       if (token.slice(-s2.length) !== s2) continue;
-      var bare = token.slice(0, -s2.length);
-      if (LEXICON[bare]) return LEXICON[bare];
+      consider(token.slice(0, -s2.length), s2.length);
     }
-    return null;
+    return best ? LEXICON[best] : null;
   }
 
   // ---- monotone segmentation DP -------------------------------------------------
@@ -1515,7 +1916,7 @@
 
   /** A grammatical word's own gloss, or null. */
   function functionGloss(token) {
-    var gloss = FUNCTION_GLOSS[token];
+    var gloss = glossFor(token);
     return gloss ? { text: gloss, label: gloss, count: 0, words: 1, grammatical: true } : null;
   }
 
@@ -1554,13 +1955,65 @@
   }
 
   /** Dice association between one Hebrew token and one English word family. */
+  // Closed synonym relations, hand-checked on real lines: near/close/approach.
+  // Small on purpose - every member is a word a translation really uses for the
+  // same Hebrew word, so the group cannot turn a wrong word into a right one.
+  var SYNONYM_CANON = {
+    near: 'near', nearer: 'near', nearest: 'near', nearly: 'near',
+    close: 'near', closer: 'near', closest: 'near', nearby: 'near',
+    approach: 'near', approaches: 'near', approached: 'near', approaching: 'near',
+  };
+  var SYNONYM_GROUP = {};
+  for (var synKey in SYNONYM_CANON) {
+    var synCanon = SYNONYM_CANON[synKey];
+    (SYNONYM_GROUP[synCanon] = SYNONYM_GROUP[synCanon] || []).push(synKey);
+  }
+  function synonymGroup(word) {
+    var canon = SYNONYM_CANON[word];
+    return canon && SYNONYM_GROUP[canon] ? SYNONYM_GROUP[canon] : null;
+  }
+
+  /**
+   * The wider relation set - the closed list plus the relation table, when one
+   * is loaded. Only the elimination window may use it: there the word has no
+   * answer and the unclaimed English of its own line is the gate. In the
+   * general path the relation table alone produced five wrong answers on a
+   * Bava Kamma sweep, so it never answers there.
+   */
+  function synonymGroupWide(word) {
+    var closed = synonymGroup(word);
+    var related = WA.WORDNET_TABLE ? WA.WORDNET_TABLE[word] : null;
+    if (!closed) return related || null;
+    if (!related) return closed;
+    var out = closed.slice();
+    for (var i = 0; i < related.length; i++) if (out.indexOf(related[i]) < 0) out.push(related[i]);
+    return out;
+  }
+
+  /** The comparative and superlative stems family() leaves alone. */
+  function comparativeStem(word) {
+    var w = String(word || '').toLowerCase();
+    if (/iest$/.test(w) && w.length > 5) return w.slice(0, -4) + 'y';
+    if (/ier$/.test(w) && w.length > 4) return w.slice(0, -3) + 'y';
+    if (/est$/.test(w) && w.length > 4) return w.slice(0, -3);
+    if (/er$/.test(w) && w.length > 3) return w.slice(0, -2);
+    return w;
+  }
+
   function association(chunk, token, word) {
     var cache = segmentsOf(chunk);
     var mine = cache.tokens[token] || [];
-    var theirs = segmentsContaining(cache, word);
-    var both = overlap(mine, theirs);
-    var total = mine.length + theirs.length;
-    return total ? (2 * both) / total : 0;
+    var group = WA.SYNONYMS ? synonymGroup(word) : null;
+    var keys = group || [word];
+    var best = 0;
+    for (var gi = 0; gi < keys.length; gi++) {
+      var theirs = segmentsContaining(cache, keys[gi]);
+      var both = overlap(mine, theirs);
+      var total = mine.length + theirs.length;
+      var score = total ? (2 * both) / total : 0;
+      if (score > best) best = score;
+    }
+    return best;
   }
 
   /**
@@ -1681,15 +2134,11 @@
     var map = alignTokens(chunk, tokens, words);
     if (!map) return null;
     var span = map[at];
-    var sure = span.length > 0;
-    if (!sure) {
-      // Every word gets an answer: a token the alignment could not pin down
-      // takes the English between its aligned neighbours, shared out by how
-      // many words sit between them. The reader asked for every word to have a
-      // rendering, not for the ones the book happens to be sure about.
-      span = interpolateSpan(map, at, words.length);
-      if (!span.length) return null;
-    }
+    // Precision round: a token the alignment could not pin down stays
+    // blank. Interpolating the English between its neighbours handed
+    // the neighbours' phrase to the word in the middle (הראוי took
+    // "attested danger to eat" from מועדת לאכל beside it).
+    if (!span.length) return null;
     if (span.length > MAX_PHRASE) span = span.slice(0, MAX_PHRASE);
     for (var k = 1; k < span.length; k++) {
       if (span[k] !== span[k - 1] + 1) return null;
@@ -1698,10 +2147,8 @@
     // the aligned span (to absorb alignment near-misses) hands the same common
     // word to many tokens of a line - six words of one mishnah all answered
     // "crop" - so the aligned span is used as it is.
-    if (sure) {
-      for (var q = 0; q < span.length; q++) {
-        if (association(chunk, tokens[at], family(words[span[q]])) < WA.MIN_ASSOCIATION) return null;
-      }
+    for (var q = 0; q < span.length; q++) {
+      if (association(chunk, tokens[at], family(words[span[q]])) < WA.MIN_ASSOCIATION) return null;
     }
     var phrase = span
       .map(function (j) {
@@ -1768,10 +2215,130 @@
   // it has been checked word by word. Hand-checked so far: Genesis, Mishnah Bava
   // Kamma and Siddur Ashkenaz at 97-100%, Bava Kamma and Tomer Devorah at 90-93%.
   // The settings switch turns it off everywhere.
+  //
+  // Precision refinements on top of that baseline, in the order they were
+  // forced by hand-checked failures:
+  //  - A Hebrew word may now be left unmatched *inside* the optimisation,
+  //    not only filtered out after it: every row carries dummy "null"
+  //    columns scored at the floor, so a word with no honest answer
+  //    prefers null to stealing a neighbour's English word. Forcing every
+  //    pair and filtering afterwards let a banned pairing re-route its
+  //    neighbours onto wrong words.
+  //  - A particle may take a grammar word only when it is its own gloss or
+  //    a listed alternate (PARTICLE_ALTS). In particular no particle but ה
+  //    may take "the"/"a"/"an": an article is the following noun's luggage,
+  //    never the particle's rendering. The blunt form of this rule (ban the
+  //    articles, change nothing else) cost accuracy on Bava Kamma lines,
+  //    because the Hungarian step then had nowhere honest to put the
+  //    particle and handed it a content word instead; with the null
+  //    columns above it simply stays blank, and the alternates keep the
+  //    honest grammar answers ("that" for כי, "whether" for בין) reachable.
+  //  - The alignment term log p gets a floor by rank in the word's own
+  //    table. Model-1 probabilities are not calibrated across books — a
+  //    fifth-ranked sense at p≈0.02 scored log p ≈ -4 and was vetoed by
+  //    the floor even when the line, the position and the one-to-one
+  //    competition all pointed at it (אדמת → "ground"). Flooring the term
+  //    by rank (-1.7 for the table's first choice, easing down by rank)
+  //    rescues exactly those entries without touching the scores — or
+  //    the margins between candidates — anywhere log p already clears
+  //    the floor, which is where the hand measurements above were made.
+  //    A floored entry still has to win its English word against every
+  //    other Hebrew word that claims it, and beat its own next best.
+  //  - Dictionary senses that are grammatical parses are followed to the
+  //    lemma they name (תקרב → קרב → "come near"), at a slightly lower
+  //    weight than a direct sense; parse words themselves, and grammar
+  //    words inside sense phrases, never count as evidence.
+  //  - Passages too long for the dense optimisation (over 40 Hebrew or 60
+  //    English words — most of Mishneh Torah) are matched greedily over
+  //    evidence edges only, inside a locality window, under the same
+  //    floor and margin gates. Before this they got no assignment at all.
 
   WA.ASSIGN_MIN_MARGIN = 0.3;
   WA.ASSIGN_NULL_T = -2.2;
   WA.ASSIGN_WINDOW = 0;      // his 10% preference raised coverage and cost accuracy
+  WA.ASSIGN_ALIGN_FLOOR = -1.7;
+  WA.ASSIGN_ALIGN_FLOOR_STEP = 0.1;
+  WA.ASSIGN_ALIGN_FLOOR_MIN = -2.1;
+  // Half-width, in English words either side of a Hebrew word's expected
+  // position, inside which evidence edges are considered on a long passage.
+  // Scaled up a little with passage length in assignmentLong.
+  WA.ASSIGN_LONG_WINDOW = 35;
+  // Round three: place the words in order, or not at all.
+  //
+  // The hand-check the second pass was scored against found the wrong words
+  // were not marginal, they were confident: הרגל took "kick" (which belongs
+  // to לבעט, six words earlier), והמזיק took "injury" (which belongs to the
+  // noun before it), בני took "must". No per-pair threshold separates those,
+  // because each pair does have a real source in the tables — the tables
+  // simply record that in *some* passages these words render with those
+  // English words. What separates them is position. Hebrew and English run
+  // in the same direction in these lines, so a rendering that belongs to a
+  // word further along cannot belong here without another pairing crossing
+  // over it, and a crossing pairing means one of the two is wrong.
+  //
+  // So the matching is monotone: read the Hebrew left to right, the English
+  // left to right, and once a pairing has reached an English word, no later
+  // pairing may go back to an earlier one. Rows the line cannot place are
+  // skipped (they stay blank) and English words no Hebrew word claims are
+  // skipped too, which is the "with nulls" part: neither side has to be
+  // consumed. This is the optimal non-crossing matching, found by dynamic
+  // programming over the evidence edges, so it replaces both the Hungarian
+  // step on short lines and the greedy strongest-first pass on long ones
+  // rather than patching their output after the fact.
+  //
+  // Set false to go back to the round-two matcher (Hungarian with null
+  // columns, greedy evidence edges on long passages). Everything else —
+  // pairScore's gates, the floor, the margin, the fallback guards — is
+  // shared by the two, so this flag alone isolates the effect of ordering.
+  WA.ASSIGN_MONOTONE = true;
+  // How much one pairing may count towards the line's total. Raw scores
+  // span -2.2 to +5 — a particle reading its own gloss lands at the top of
+  // that range — and left uncapped the matching kept one loud pairing and
+  // dropped the three honest neighbours it crossed, which is a coverage
+  // loss and no accuracy gain. Past this much credit a pairing is simply a
+  // pairing, so the matching prefers a reading with more placed words.
+  WA.ASSIGN_MONOTONE_CAP = 2.0;
+  // A column may be reached twice by pairings that each own the word there.
+  // Hebrew repeats what English says once: four ולא to one "not", and the
+  // line is still right about all four. Only a word the row's own gloss or
+  // listed alternate can claim is shareable, so no content word is ever
+  // handed to two Hebrew words by this rule.
+  WA.ASSIGN_MONOTONE_SHARE_OWNED = true;
+  // Whether to also order-constrain short lines (40 Hebrew words or fewer),
+  // which are matched densely instead of over evidence edges.
+  //
+  // Measured, no: it costs and buys nothing. With the round-two gates taken
+  // out — so that only ordering is doing the work — monotone matching on long
+  // passages removed 4 of 9 hand-checked wrong answers (85.5% -> 90.9% of
+  // shown answers right), while monotone matching on short lines removed zero
+  // wrong answers and cost the answers it blanked. On the shipped pack that
+  // flag alone is 6.7 points of Genesis coverage for nothing back. The reason
+  // is in the two kinds of line: a verse of 20 words is where the translator
+  // freely reorders — verb first in Hebrew, subject first in English, the
+  // construct state unpacked into "the X of the Y" — while a 70-word mishnah
+  // is long enough that a word reaching 30 places backwards is not a
+  // reordering, it is a neighbour's rendering. So ordering is enforced where
+  // it means something. Set true to apply it everywhere.
+  WA.ASSIGN_MONOTONE_SHORT = false;
+  // Apply the same ordering rule to the answers the line did *not* place.
+  //
+  // Hand-checking the load path showed where the wrong answers actually
+  // come from: not the passage assignment, which the gates above hold, but
+  // the rungs behind it — the word's most frequent rendering across the
+  // book, offered to a token the line left blank. Every one of the errors
+  // the second hand-check listed (חב "best of his land", הרגל "kick",
+  // בדרך "break", המזיק "best", בני "must", מקום "private", הוא "one")
+  // arrives that way, so a rule that only governs the matching changes
+  // nothing visible. This one governs the visible part: a word the line
+  // does not place may keep an answer only if that answer could belong
+  // where the word sits. The placed words split the English into regions,
+  // one per unplaced token, and an answer whose only occurrences in the
+  // line lie in a region another Hebrew word was placed in is a rendering
+  // reaching sideways into a neighbour's clause. That is the user's
+  // monotone argument applied to the fallback, and it costs nothing when
+  // the answer's English is not in this line at all — a word translated
+  // somewhere else, or not at all, has nothing to be contradicted by.
+  WA.ASSIGN_REGION_GUARD = true;
   var ASSIGN_CACHE = Object.create(null);
   var ASSIGN_STOP = Object.create(null);
   ('the a an and or of to in on for with by at from as is are was were be been being it its this ' +
@@ -1779,6 +2346,133 @@
     'then when while which who whom whose what where into over under upon per so even thus hence do ' +
     'does did have has had himself herself itself themselves shall will would thou thee thy').split(' ')
     .forEach(function (w) { ASSIGN_STOP[w] = true; });
+
+  // Precision gates for the second hand-check. The first pass raised
+  // coverage by rescuing low-probability senses; hand-checking the real
+  // pack then showed the cost: rare senses and neighbouring phrases were
+  // being answered where the honest result was blank. The gates below are
+  // ordered by the errors they were forced by: (1) an object marker or a
+  // prefixed particle never takes a content word; (2) a noun carrying the
+  // definite article never takes a verb; (3) a sense supported only by a
+  // rare table entry does not answer at all; (4) an English phrase the
+  // passage assignment has already given to another word is not handed
+  // out again by a later rung.
+  WA.ASSIGN_LEX_MIN_P = 0.35;
+  WA.ASSIGN_ALIGN_STRONG_P = 0.18;
+  WA.ASSIGN_LEX_VETO_P = 0.50;
+
+  // Grammar words whose whole rendering is grammatical: pronouns,
+  // particles, question and quantifier words. A glossed verb (אמר "said")
+  // or name (רבא "Rava") is deliberately absent: those words may still be
+  // answered by their own gloss, which is a content word.
+  var PARTICLE_ONLY = Object.create(null);
+  ('ו ה ב ל מ כ ש של על אל מן כי אם לא כל גם עם אשר הוא היא הם הן זה זו זאת אלה אלו יש אין או רק עוד שם פה כן אבל כאשר למה מה מי איך אצל בלי כדי מפני אחרי לפני תחת בין כמו עד כבר אולי אף לכן שהרי מאי למאי היכי איכא אית לית דלמא נמי אפלו אפילו אלא אי מנא היאך אנן התם הכא הכי מינה קמיה בינייהו כיצד והא הרי עליו עליה עליהם עלינו אך פן שמא יען טרם קודם ביני ביניהם עליך עליכם איהו איהי אינון אתון היכא אייכא השתא לבתר בתר מכדי כיון הואיל דהיינו כלומר דוקא דילמא את')
+    .split(' ')
+    .forEach(function (t) { PARTICLE_ONLY[t] = true; });
+
+  /** The definite-object marker את (with a leading ו, ואת): it has no English word of its own. */
+  function isObjectMarkerToken(token) {
+    return token === 'את' ||
+      (!!token && token.length > 2 && token.charAt(0) === 'ו' && token.slice(1) === 'את');
+  }
+
+  /**
+   * The particle a token is, itself or under a prefix: ובין is בין with
+   * "and" in front, בכל is כל with "in" in front. Only a remainder the
+   * tables themselves list as a particle qualifies, so a content word
+   * that merely begins with a prefix letter (בדרך, "on the way") is not
+   * mistaken for one.
+   */
+  function particleStemFor(token) {
+    if (!token) return null;
+    if (PARTICLE_ONLY[token] || PARTICLE_ALT_SETS[token]) return token;
+    var prefixes = ['וה', 'וב', 'ול', 'ומ', 'וש', 'כש', 'מה', 'ו', 'ה', 'ב', 'כ', 'ל', 'מ', 'ש', 'ד', 'ק'];
+    for (var i = 0; i < prefixes.length; i++) {
+      var pre = prefixes[i];
+      if (token.indexOf(pre) !== 0) continue;
+      var rest = token.slice(pre.length);
+      if (rest && (PARTICLE_ONLY[rest] || PARTICLE_ALT_SETS[rest])) return rest;
+    }
+    return null;
+  }
+
+  /** Whether a token may answer only with a grammar word of its own. */
+  function isParticleOnlyToken(token) {
+    if (isObjectMarkerToken(token)) return true;
+    if (particleStemFor(token)) return true;
+    var gloss = glossFor(token);
+    if (gloss) {
+      var gl = String(gloss).toLowerCase();
+      if (ASSIGN_STOP[gl] || gl === 'all' || gl === 'until' || gl === 'between') return true;
+    }
+    return false;
+  }
+
+  var ASSIGN_VERBISH = Object.create(null);
+  ('make makes made making take takes took taken taking give gives gave given giving pay pays paid paying ' +
+    'eat eats ate eaten eating break breaks broke broken breaking kick kicks kicked kicking push pushes pushed pushing ' +
+    'dominate dominates dominated dominating injure injures injured injuring lead leads led leading go goes went gone going ' +
+    'come comes came coming say says said saying know knows knew known see sees saw seen write writes wrote written ' +
+    'speak speaks spoke spoken sink sinks sank sunk kill kills killed killing steal steals stole stolen hold holds held ' +
+    'fall falls fell fallen stand stands stood sit sits sat drink drinks drank run runs ran throw throws threw thrown ' +
+    'walk walks walked teach teaches taught learn learns learned help helps helped attest attests attested')
+    .split(' ')
+    .forEach(function (w) { ASSIGN_VERBISH[w] = true; });
+
+  /** A crude verb-form test for an English candidate: never shown, only compared. */
+  function looksVerbWord(w) {
+    if (!w || ASSIGN_STOP[w]) return false;
+    if (ASSIGN_VERBISH[w]) return true;
+    return w.length > 4 && /(ed|ing)$/.test(w);
+  }
+
+  /** Whether an English verb form is barred for a definite noun (see isDefiniteNounToken). */
+  function looksVerbForDefiniteNoun(w) {
+    return looksVerbWord(w) || w === 'damages';
+  }
+
+  /** The numeral one itself (אחד after any prefix): the only token "one" may answer. */
+  function isOneToken(token) {
+    if (!token) return false;
+    var stem = token.replace(/^[\u05d5\u05d1\u05dc\u05de\u05db\u05e9\u05d4]+/, '');
+    return stem === 'אחד' || stem === 'אחת';
+  }
+
+  /** The stem under a written definite article (ה, וה, בה, …), or null. */
+  function definiteArticleStem(token) {
+    if (!token || token.length < 3) return null;
+    var prefixes = ['וה', 'בה', 'לה', 'מה', 'כה', 'שה', 'ה'];
+    for (var i = 0; i < prefixes.length; i++) {
+      var pre = prefixes[i];
+      if (token.indexOf(pre) !== 0) continue;
+      var rest = token.slice(pre.length);
+      if (rest.length >= 2) return rest;
+    }
+    return null;
+  }
+
+  /**
+   * Whether a token is a noun wearing the definite article. The article
+   * alone is not enough — a hiphil verb also begins with ה (העלה) — so the
+   * stem must itself carry a noun rendering in the tables: הרגל stems to
+   * רגל "foot", המזיק to מזיק "damages", while העלה stems to a verb and is
+   * left alone.
+   */
+  function isDefiniteNounToken(token, light) {
+    var stem = definiteArticleStem(token);
+    if (!stem || isObjectMarkerToken(token) || particleStemFor(token)) return false;
+    var stemLex = lexiconEntries(stem);
+    if (stemLex && stemLex.length) {
+      var top = stemLex[0].form;
+      return !!(top && !looksVerbWord(top) && !ASSIGN_STOP[top]);
+    }
+    if (light) return false;
+    var senses = senseTokenSets(stem);
+    for (var w in senses.direct) {
+      if (!looksVerbWord(w) && !ASSIGN_STOP[w]) return true;
+    }
+    return false;
+  }
 
   function assignmentOn() {
     return !!(NS.settings && NS.settings.assignment !== false);
@@ -1830,7 +2524,623 @@
    * else is left out, so a partly matched passage still answers the words it
    * can and leaves the rest to the passage view.
    */
-  function assignmentFor(chunk, lineObj) {
+  // Rows are pure functions of the three shipped tables, so they are
+  // cached across passages (a chapter-sized segment repeats most of its
+  // vocabulary from the last one) and voided whenever a table is handed
+  // in afresh. Without this a 2,919-word segment — the largest in the
+  // pack — cost its row-building on every click.
+  var ASSIGN_ROW_CACHE = Object.create(null);
+  var assignRowCacheSize = 0;
+  function clearAssignRows() {
+    ASSIGN_ROW_CACHE = Object.create(null);
+    assignRowCacheSize = 0;
+  }
+
+  var ASSIGN_EMPTY = Object.create(null);
+
+  /**
+   * Everything the score needs about one Hebrew token, gathered once.
+   * `light` rows (for the longest passages, where building dictionary
+   * sense sets for every distinct token would by itself spend the whole
+   * click budget) skip the dictionary and rely on the alignment,
+   * lexicon and gloss evidence; they are not cached across passages.
+   */
+  function assignmentRow(token, light) {
+    if (!light) {
+      var cached = ASSIGN_ROW_CACHE['k' + token];
+      if (cached) return cached;
+    }
+    var entries = alignmentEntries(token) || [];
+    var probs = Object.create(null);
+    var ranks = Object.create(null);
+    // The same evidence keyed by English word family (arouse/rouses): the
+    // tables record the form they happened to learn, the line carries the
+    // form this translator chose, and an exact-only match both misses the
+    // true rendering and lets a junk exact form win in its place.
+    var probsFam = Object.create(null);
+    var ranksFam = Object.create(null);
+    for (var e = 0; e < entries.length; e++) {
+      probs[entries[e].form] = entries[e].p;
+      var rank = 0;
+      for (var e2 = 0; e2 < entries.length; e2++) {
+        if (entries[e2].p > entries[e].p) rank++;
+      }
+      ranks[entries[e].form] = rank;
+      var fam = family(entries[e].form);
+      if (probsFam[fam] === undefined || entries[e].p > probsFam[fam]) {
+        probsFam[fam] = entries[e].p;
+        ranksFam[fam] = rank;
+      }
+    }
+    var lex = lexiconEntries(token) || [];
+    var forms = Object.create(null);
+    var formsFam = Object.create(null);
+    // The lexicon's own confidence, kept per form: a form the table lists
+    // at p=0.04 is a rare sense, and the old code boosted it exactly as
+    // hard as the word's common rendering.
+    var lexP = Object.create(null);
+    var lexPfam = Object.create(null);
+    var lexMax = 0;
+    for (var l = 0; l < lex.length; l++) {
+      forms[lex[l].form] = true;
+      var lexFam = family(lex[l].form);
+      formsFam[lexFam] = true;
+      var conf = lex[l].p || 0;
+      if (lexP[lex[l].form] === undefined || conf > lexP[lex[l].form]) lexP[lex[l].form] = conf;
+      if (lexPfam[lexFam] === undefined || conf > lexPfam[lexFam]) lexPfam[lexFam] = conf;
+      if (conf > lexMax) lexMax = conf;
+    }
+    var senses = light ? { direct: ASSIGN_EMPTY, lemma: ASSIGN_EMPTY } : senseTokenSets(token);
+    var pStem = particleStemFor(token);
+    var gloss = glossFor(token) || (pStem ? glossFor(pStem) : null);
+    // Line words are lowercased; a gloss like "Rava" must compare equal to
+    // the token "rava" or it can never be boosted.
+    var glossLower = gloss ? String(gloss).toLowerCase() : null;
+    var glossWords = Object.create(null);
+    if (glossLower) {
+      glossLower.split(/\s+/).forEach(function (w) {
+        glossWords[w] = true;
+      });
+    }
+    var rowAlts = particleAltsFor(token);
+    if (pStem && (!rowAlts || !Object.keys(rowAlts).length)) rowAlts = particleAltsFor(pStem);
+    var objectMarker = isObjectMarkerToken(token);
+    var allowOne = isOneToken(token);
+    var particleOnly = !objectMarker && isParticleOnlyToken(token);
+    var definiteNoun = !objectMarker && !particleOnly && isDefiniteNounToken(token, light);
+    // Every English word that could serve as evidence for this token,
+    // with its family precomputed: the long-passage matcher iterates
+    // this list per occurrence, so it is built once with the row rather
+    // than re-gathered from six sets on every line.
+    var candWords = [];
+    var seenCand = Object.create(null);
+    function addCand(w) {
+      if (seenCand[w]) return;
+      seenCand[w] = true;
+      candWords.push({ w: w, f: family(w) });
+    }
+    for (var cw in probs) addCand(cw);
+    for (var cw2 in forms) addCand(cw2);
+    for (var cw3 in senses.direct) addCand(cw3);
+    for (var cw4 in senses.lemma) addCand(cw4);
+    for (var cw5 in glossWords) addCand(cw5);
+    for (var cw6 in rowAlts) addCand(cw6);
+    var row = {
+      probs: probs,
+      ranks: ranks,
+      probsFam: probsFam,
+      ranksFam: ranksFam,
+      forms: forms,
+      formsFam: formsFam,
+      lexP: lexP,
+      lexPfam: lexPfam,
+      lexMax: lexMax,
+      objectMarker: objectMarker,
+      allowOne: allowOne,
+      particleOnly: particleOnly,
+      definiteNoun: definiteNoun,
+      particleStem: pStem,
+      direct: senses.direct,
+      lemma: senses.lemma,
+      gloss: gloss,
+      glossLower: glossLower,
+      glossWords: glossWords,
+      alts: rowAlts,
+      candWords: candWords,
+    };
+    if (!light && assignRowCacheSize < 12000) {
+      ASSIGN_ROW_CACHE['k' + token] = row;
+      assignRowCacheSize++;
+    }
+    return row;
+  }
+
+  /** The score of pairing Hebrew row `i` with English word `w` at `j`. */
+  function pairScore(row, i, j, w, n, m) {
+    // (1) The object marker has no rendering of its own, in any line:
+    // את answering "all", "living" or "man" was the statistics handing a
+    // neighbour's word to the word that carries none.
+    if (row.objectMarker) return -99;
+    var s = -6;
+    var p = row.probs[w];
+    var rank = row.ranks[w] || 0;
+    var famW = null;
+    if (p == null || !row.forms[w]) {
+      famW = family(w);
+      if (p == null && row.probsFam[famW] != null) {
+        p = row.probsFam[famW];
+        rank = row.ranksFam[famW] || 0;
+      }
+    }
+    var lexExactP = row.lexP ? row.lexP[w] : undefined;
+    var lexFamP = famW && row.lexPfam ? row.lexPfam[famW] : undefined;
+    var lexStrong = (lexExactP != null && lexExactP >= WA.ASSIGN_LEX_MIN_P) ||
+      (lexFamP != null && lexFamP >= WA.ASSIGN_LEX_MIN_P);
+    var lexAny = !!(row.forms[w] || (famW && row.formsFam[famW]));
+    var dictDirect = !row.gloss && !!(row.direct && row.direct[w]);
+    var dictLemma = !row.gloss && !dictDirect && !!(row.lemma && row.lemma[w]);
+    var owned = !!((row.glossLower && w === row.glossLower) || row.alts[w]);
+    // (1) A pronoun or particle — itself or under a prefix — answers only
+    // with its own gloss or a listed alternate: הוא is "he"/"it", never
+    // "one", however the alignment table ranked it.
+    if (row.particleOnly && !owned) return -99;
+    // (2) A noun with the definite article is a noun in the line too:
+    // הרגל is "the leg" even where "kicked" stands a few words away.
+    if (row.definiteNoun && looksVerbForDefiniteNoun(w)) return -99;
+    // "one" is the tables' favourite filler sense (המזיק's second lexicon
+    // sense, הוא's first alignment sense): only the numeral may take it.
+    if (w === 'one' && !owned && !row.allowOne) return -99;
+    if (p != null) {
+      var a = Math.log(p + 1e-6);
+      var floor = WA.ASSIGN_ALIGN_FLOOR - WA.ASSIGN_ALIGN_FLOOR_STEP * rank;
+      if (floor < WA.ASSIGN_ALIGN_FLOOR_MIN) floor = WA.ASSIGN_ALIGN_FLOOR_MIN;
+      if (a < floor) a = floor;
+      s = Math.max(s, a);
+    }
+    if (lexStrong) s = Math.max(s, -1.0) + 0.6;
+    else if (lexAny) s = Math.max(s, -1.8);
+    // Dictionary senses are evidence for a content word only. A particle's
+    // rendering is its gloss or a listed alternate; a sense token is how
+    // עליך once took "go" from עלי's verb senses, and how כי took "like"
+    // from a noun entry — the neighbour's word, offered by a dictionary
+    // entry for a different lexeme the undressing landed on.
+    if (dictDirect) s = Math.max(s, -1.5) + 0.4;
+    else if (dictLemma) s = Math.max(s, -1.8) + 0.3;
+    if (owned) {
+      // A particle's own gloss (or a listed alternate) in this line: the
+      // strongest claim a grammar word can make, short of nothing. The
+      // position term below is applied afterwards on purpose: gloss and
+      // alternates all land on the same boosted base, so position — which
+      // of them sits where this particle sits — must be what separates
+      // them, or every alternate ties at exactly 2 and the margin gate
+      // blanks a particle it could have answered.
+      s = Math.max(s, 0) + 2;
+    } else if (ASSIGN_STOP[w]) {
+      // A grammar word's slot belongs to a grammar word that owns it: a
+      // content word may not take "of"/"the", and a particle may take one
+      // only as its gloss or a listed alternate above. Every article but
+      // ה's own "the" therefore sits behind this bar for every token.
+      return -99;
+    }
+    // (3) A pairing needs one strong witness: a top alignment sense, a
+    // confident lexicon form, a direct dictionary sense, or the word's
+    // own gloss. A low-ranked alignment sense, a lexicon form listed at
+    // p<0.35, or a lemma-only dictionary token is a rare sense — exactly
+    // how בני took "must" and מקום took "private" from a neighbouring
+    // phrase. Such a pairing stays blank however near the word stands.
+    var alignStrong = p != null && (rank === 0 || p >= WA.ASSIGN_ALIGN_STRONG_P);
+    if (!alignStrong && !lexStrong && !dictDirect && !owned) return -99;
+    // A word whose lexicon carries a confident sense (p>=0.5) answers
+    // with that sense or a direct dictionary sense, not with whatever
+    // the alignment ranked first from the neighbouring words: מועדין's
+    // lexicon sense is "forewarned", so it does not take "damage" (נזק's
+    // word) merely because the alignment put damage first.
+    if ((row.lexMax || 0) >= WA.ASSIGN_LEX_VETO_P && !lexStrong && !dictDirect && !owned &&
+        !(p != null && p >= 0.65)) {
+      return -99;
+    }
+    var pos = Math.abs(i / Math.max(1, n - 1) - j / Math.max(1, m - 1));
+    s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.4 * pos;
+    return s;
+  }
+
+  /**
+   * Whether a non-assignment answer must stay blank under the same bars
+   * as the assignment itself. The later rungs of analyse() answer one
+   * word at a time, so without this guard they hand a neighbouring
+   * phrase to every word near it: חב took "best of his land" (במיטב
+   * הארץ's words), הראוי took "attested danger to eat" (מועדת לאכל's).
+   * (4) is the overlap test: a word the passage assignment has already
+   * given to another Hebrew word is spent, and a phrase containing it is
+   * that other word's phrase, not this one's.
+   */
+  function primarySupportedByTables(word, text) {
+    var words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    if (!LEXICON && !ALIGNMENT && !DICTIONARY) return true;
+    var lex = lexiconEntries(word) || [];
+    var align = alignmentEntries(word) || [];
+    var senses = senseTokenSets(word);
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      if (ASSIGN_STOP[w]) continue;
+      var fam = family(w);
+      var ok = false;
+      for (var l = 0; l < lex.length; l++) {
+        if (family(lex[l].form) === fam && lex[l].p >= WA.ASSIGN_LEX_MIN_P) { ok = true; break; }
+      }
+      if (!ok) {
+        for (var a = 0; a < align.length; a++) {
+          if (family(align[a].form) === fam &&
+              (a === 0 || align[a].p >= WA.ASSIGN_ALIGN_STRONG_P)) { ok = true; break; }
+        }
+      }
+      if (!ok && (senses.direct[w] || senses.direct[fam])) ok = true;
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  /** Where in the line's English words `text` occurs, as start indexes. */
+  function textSpots(en, text) {
+    var words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+    var out = [];
+    if (!words.length) return out;
+    var found = 0;
+    for (var k = 0; k + words.length <= en.length; k++) {
+      var hit = true;
+      for (var w = 0; w < words.length; w++) {
+        if (String(en[k + w]).toLowerCase() !== words[w]) {
+          hit = false;
+          break;
+        }
+      }
+      if (hit) out.push(k);
+      found++;
+      if (found > 4000) break;
+    }
+    return out;
+  }
+
+  /**
+   * Whether the line's own placed words leave room for `text` as a rendering
+   * of `word`. The placed words bracket every unplaced token: between the
+   * English position of the last word placed before it and the first placed
+   * after it lies the stretch of translation this token can honestly be
+   * read in. An answer that occurs in this line only outside that stretch is
+   * a rendering taken from a neighbour's clause — הרגל reading "kick" out of
+   * "not to butt, push, bite, trample, or kick", בדרך reading "break" out of
+   * the verb before it. Answers whose English is nowhere in this line are
+   * left alone: nothing here contradicts them, and blanking those would cost
+   * the honest dictionary and book-wide readings further down the ladder.
+   */
+  function lineRegionAllows(word, text, lineOcc) {
+    if (!WA.ASSIGN_REGION_GUARD || !lineOcc || !lineOcc.hebrew || !text) return true;
+    var he = NS.hebrewTokens(lineOcc.hebrew);
+    var en = englishTokens(lineOcc.literal || lineOcc.english || '');
+    if (he.length < 4 || en.length < 4) return true;
+    var assigned = assignmentFor(null, lineOcc);
+    var anchors = [];
+    for (var t in assigned) {
+      if (t === word) continue;
+      var a = assigned[t];
+      if (!a || typeof a.pos !== 'number' || typeof a.row !== 'number') continue;
+      anchors.push({ i: a.row, j: a.pos });
+    }
+    // Two anchors say nothing: the "region" between them is wherever the
+    // translation happens to have put two words.
+    if (anchors.length < 3) return true;
+    var spots = textSpots(en, text);
+    if (!spots.length) return true;
+    var last = String(text).trim().split(/\s+/).filter(Boolean).length - 1;
+    var placed = false;
+    for (var i = 0; i < he.length; i++) {
+      if (he[i] !== word) continue;
+      placed = true;
+      var lo = 0;
+      var hi = en.length - 1;
+      for (var k = 0; k < anchors.length; k++) {
+        var an = anchors[k];
+        if (an.i < i) {
+          if (an.j + 1 > lo) lo = an.j + 1;
+        } else if (an.i > i) {
+          if (an.j - 1 < hi) hi = an.j - 1;
+        }
+      }
+      // No room between its neighbours: the line is crowded and says nothing.
+      if (lo > hi) return true;
+      for (var p = 0; p < spots.length; p++) {
+        if (spots[p] >= lo && spots[p] + last <= hi) return true;
+      }
+    }
+    return !placed;
+  }
+
+  function assignmentPrecisionBlocked(word, primary, lineOcc) {
+    if (!precisionOn()) return false;
+    if (!primary || !primary.text) return false;
+    var text = String(primary.text).toLowerCase();
+    var words = text.split(/\s+/).filter(Boolean);
+    if (isObjectMarkerToken(word)) return true;
+    if (isParticleOnlyToken(word)) {
+      var pStem = particleStemFor(word);
+      var gloss = glossFor(word) || (pStem ? glossFor(pStem) : null);
+      var glossLower = gloss ? String(gloss).toLowerCase() : null;
+      var glossWords = Object.create(null);
+      if (glossLower) {
+        glossLower.split(/\s+/).forEach(function (gw) { glossWords[gw] = true; });
+      }
+      var alts = particleAltsFor(word);
+      if (pStem && !Object.keys(alts).length) alts = particleAltsFor(pStem);
+      if (text === glossLower) return false;
+      for (var i = 0; i < words.length; i++) {
+        if (!glossWords[words[i]] && !alts[words[i]]) return true;
+      }
+      return false;
+    }
+    if (isDefiniteNounToken(word)) {
+      for (var v = 0; v < words.length; v++) {
+        if (looksVerbForDefiniteNoun(words[v])) return true;
+      }
+    }
+    if (!isOneToken(word)) {
+      for (var o = 0; o < words.length; o++) {
+        if (words[o] === 'one') return true;
+      }
+    }
+    if (lineOcc) {
+      var assigned = assignmentFor(null, lineOcc);
+      for (var tok in assigned) {
+        if (tok !== word && words.indexOf(assigned[tok].text) >= 0) return true;
+      }
+      // The ordering rule, applied to the answer the line did not place.
+      if (!lineRegionAllows(word, primary.text, lineOcc)) return true;
+    }
+    return !primarySupportedByTables(word, primary.text);
+  }
+
+  /**
+   * Each candidate edge of one Hebrew row, measured against that row's
+   * next-best *different* English word: "all … all" in one line is one
+   * rendering at two positions, not an ambiguous word, so the margin is
+   * against a different word and position — already inside the score —
+   * decides between occurrences of the same one. Edges are appended to
+   * `edges` with `.margin` set.
+   */
+  function edgeMargins(mine, en, edges) {
+    var wordBest = Object.create(null);
+    mine.forEach(function (e) {
+      var w = en[e.j];
+      if (wordBest[w] === undefined || e.s > wordBest[w]) wordBest[w] = e.s;
+    });
+    var topWord = null;
+    var top1 = -6;
+    var top2 = -6;
+    for (var wb in wordBest) {
+      if (wordBest[wb] > top1) {
+        top2 = top1;
+        top1 = wordBest[wb];
+        topWord = wb;
+      } else if (wordBest[wb] > top2) {
+        top2 = wordBest[wb];
+      }
+    }
+    mine.forEach(function (e) {
+      e.margin = e.s - (en[e.j] === topWord ? top2 : top1);
+      edges.push(e);
+    });
+  }
+
+  /**
+   * The highest-scoring non-crossing subset of `sorted`.
+   *
+   * `sorted` holds candidate edges in increasing Hebrew order (and, within a
+   * row, increasing English order). A set of edges is non-crossing when both
+   * orders advance together, which is what makes it a reading of the line:
+   * rows may be skipped, columns may be skipped, and no English word is used
+   * twice. The dynamic program keeps, for every English column, the best
+   * chain ending there; a new edge extending column `j` continues the best
+   * chain ending strictly before `j`, so the no-crossing rule is the
+   * recurrence rather than a repair applied afterwards. A Fenwick tree answers
+   * that prefix question in log m, so the cost is proportional to the
+   * evidence edges, not to the passage's area, and a chapter-sized segment
+   * matches in the time the dense matrix used to take.
+   *
+   * An edge contributes its score less the cost of leaving the row null — the
+   * same accounting as the null columns in the round-two matcher — so a word
+   * the line does place is never dropped for scoring below zero, and a pairing
+   * that only buys its way by pushing a neighbour off its word is.
+   */
+  function monotoneEdges(sorted, m, floor, cap, share) {
+    var treeV = [];
+    var treeE = [];
+    for (var t = 0; t <= m; t++) {
+      treeV.push(0);
+      treeE.push(-1);
+    }
+    // The best chain ending exactly at each column through a pairing that
+    // owns the word there; this is the one reuse the matching allows.
+    var ownV = [];
+    var ownE = [];
+    for (var t2 = 0; t2 < m; t2++) {
+      ownV.push(-1);
+      ownE.push(-1);
+    }
+    var chainV = [];
+    var chainPrev = [];
+    var bestV = -1;
+    var bestE = -1;
+    var k = 0;
+    while (k < sorted.length) {
+      var row = sorted[k].i;
+      var first = k;
+      // Queries read the tree as it stood before this row, so two pairings of
+      // one Hebrew word cannot chain from each other; the row's own entries
+      // go in together once it is done.
+      while (k < sorted.length && sorted[k].i === row) {
+        var e = sorted[k];
+        var v = 0;
+        var arg = -1;
+        for (var x = e.j; x > 0; x -= x & -x) {
+          if (treeV[x] > v) {
+            v = treeV[x];
+            arg = treeE[x];
+          }
+        }
+        if (share && e.owned && ownV[e.j] > v) {
+          v = ownV[e.j];
+          arg = ownE[e.j];
+        }
+        var credit = e.s - floor;
+        if (cap && credit > cap) credit = cap;
+        chainV.push(v + credit + 0.002 * e.s);
+        chainPrev.push(arg);
+        if (chainV[k] > bestV) {
+          bestV = chainV[k];
+          bestE = k;
+        }
+        k++;
+      }
+      for (var u = first; u < k; u++) {
+        var edge = sorted[u];
+        for (var y = edge.j + 1; y <= m; y += y & -y) {
+          if (chainV[u] > treeV[y]) {
+            treeV[y] = chainV[u];
+            treeE[y] = u;
+          }
+        }
+        if (share && edge.owned && chainV[u] > ownV[edge.j]) {
+          ownV[edge.j] = chainV[u];
+          ownE[edge.j] = u;
+        }
+      }
+    }
+    var picked = [];
+    while (bestE >= 0) {
+      picked.push(sorted[bestE]);
+      bestE = chainPrev[bestE];
+    }
+    picked.reverse();
+    return picked;
+  }
+
+  /** Fill `out` with the best non-crossing subset of `edges`. */
+  function applyMonotone(he, en, edges, out, m) {
+    var keep = [];
+    for (var i = 0; i < edges.length; i++) {
+      if (edges[i].margin >= WA.ASSIGN_MIN_MARGIN) keep.push(edges[i]);
+    }
+    keep.sort(function (a, b) {
+      return a.i - b.i || a.j - b.j;
+    });
+    var picked = monotoneEdges(keep, m, WA.ASSIGN_NULL_T, WA.ASSIGN_MONOTONE_CAP,
+      WA.ASSIGN_MONOTONE_SHARE_OWNED);
+    for (var t = 0; t < picked.length; t++) {
+      var e = picked[t];
+      var token = he[e.i];
+      // A repeated token keeps its strongest answer, not whichever of its
+      // occurrences the matching happened to list first.
+      if (!out[token] || e.s > out[token].score) {
+        out[token] = { text: en[e.j], score: e.s, margin: e.margin, pos: e.j, row: e.i };
+      }
+    }
+    return picked;
+  }
+
+  /**
+   * Long passages: evidence edges only, matched monotonically when
+   * WA.ASSIGN_MONOTONE is on and greedily strongest-first when it is off.
+   *
+   * A candidate edge exists only where some source actually links the pair
+   * (alignment entry, lexicon form, dictionary sense or lemma sense, or a
+   * particle's gloss/alternate present in the line), inside a window
+   * around the word's expected position — gloss and alternate matches are
+   * exempt from the window, because a particle's rendering is known
+   * wherever in a long passage the translator put it. Edges are taken in
+   * descending score order, each English word once, each Hebrew word
+   * once, under the same floor and margin gates as the dense assignment;
+   * the margin is against the word's next-best evidence edge. The dense
+   * matrix is never built, so a chapter-sized segment costs in proportion
+   * to its evidence edges, not to the square of its length.
+   */
+  function assignmentLong(he, en, rowFor, out) {
+    var n = he.length;
+    var m = en.length;
+    var positions = Object.create(null);
+    var positionsFam = Object.create(null);
+    en.forEach(function (w, j) {
+      (positions[w] = positions[w] || []).push(j);
+      var fam = family(w);
+      (positionsFam[fam] = positionsFam[fam] || []).push(j);
+    });
+    var win = Math.max(WA.ASSIGN_LONG_WINDOW || 35, Math.min(120, Math.round(0.04 * m)));
+    var edges = [];
+    // Per-row dedupe of English positions by stamp, so a chapter of
+    // occurrences costs no fresh object per Hebrew word.
+    var seenStamp = [];
+    for (var v0 = 0; v0 < m; v0++) seenStamp.push(0);
+    var stamp = 0;
+    for (var i = 0; i < n; i++) {
+      var row = rowFor(he[i]);
+      if (row.objectMarker) continue;
+      var expected = n > 1 ? (i * (m - 1)) / (n - 1) : (m - 1) / 2;
+      var mine = [];
+      stamp++;
+      var candWords = row.candWords;
+      for (var ci = 0; ci < candWords.length; ci++) {
+        var word = candWords[ci].w;
+        var owns = !!(row.glossWords[word] || row.alts[word]);
+        if (ASSIGN_STOP[word] && !owns) continue;
+        // The family list holds the word's own occurrences plus its
+        // inflected forms ("arouse"/"rouses"), which is everything an
+        // evidence word can match in this line.
+        var list = positionsFam[candWords[ci].f] || positions[word];
+        if (!list) continue;
+        for (var t = 0; t < list.length; t++) {
+          var j = list[t];
+          if (!owns && Math.abs(j - expected) > win) continue;
+          if (seenStamp[j] === stamp) continue;
+          seenStamp[j] = stamp;
+          var s = pairScore(row, i, j, en[j], n, m);
+          if (s < WA.ASSIGN_NULL_T) continue;
+          mine.push({ i: i, j: j, s: s, owned: owns });
+        }
+      }
+      if (!mine.length) continue;
+      edgeMargins(mine, en, edges);
+    }
+    if (WA.ASSIGN_MONOTONE) {
+      applyMonotone(he, en, edges, out, m);
+      return;
+    }
+    edges.sort(function (x, y) {
+      return y.s - x.s || y.margin - x.margin || x.i - y.i || x.j - y.j;
+    });
+    var usedHe = [];
+    var usedEn = [];
+    for (var u = 0; u < n; u++) usedHe.push(false);
+    for (var v = 0; v < m; v++) usedEn.push(false);
+    var answered = Object.create(null);
+    edges.forEach(function (e) {
+      if (usedHe[e.i] || usedEn[e.j] || answered[he[e.i]]) return;
+      if (e.margin < WA.ASSIGN_MIN_MARGIN) return;
+      usedHe[e.i] = true;
+      usedEn[e.j] = true;
+      answered[he[e.i]] = true;
+      out[he[e.i]] = { text: en[e.j], score: e.s, margin: e.margin };
+    });
+  }
+
+  /**
+   * The same assignment as the build before the precision round: the
+   * passage's own pairing, one-to-one, with only the score floor and the
+   * margin. This is what "more answers" runs.
+   * Only pairs the passage supports survive: a pair must clear the score floor
+   * and beat the same word's next-best English word by the margin. Everything
+   * else is left out, so a partly matched passage still answers the words it
+   * can and leaves the rest to the passage view.
+   */
+  function assignmentForAnswers(chunk, lineObj) {
     var key = lineObj.hebrew + '\u0000' + (lineObj.literal || lineObj.english || '');
     if (ASSIGN_CACHE[key]) return ASSIGN_CACHE[key];
     var out = Object.create(null);
@@ -1904,6 +3214,118 @@
     }
     return out;
   }
+  /**
+   * Forget every answer cached under the current mode. The two modes pair a
+   * passage differently, so a cached assignment from one mode must never
+   * answer for the other: the settings switch calls this before repainting.
+   */
+  WA.clearCaches = function () {
+    for (var k in ASSIGN_CACHE) delete ASSIGN_CACHE[k];
+    clearAssignRows();
+    senseTokenCache = Object.create(null);
+    senseTokenCacheSize = 0;
+  };
+
+  /** The assignment for the reader's chosen mode. */
+  function assignmentFor(chunk, lineObj) {
+    return precisionOn() ? assignmentForPrecise(chunk, lineObj) : assignmentForAnswers(chunk, lineObj);
+  }
+
+  function assignmentForPrecise(chunk, lineObj) {
+    var key = lineObj.hebrew + '\u0000' + (lineObj.literal || lineObj.english || '');
+    if (ASSIGN_CACHE[key]) return ASSIGN_CACHE[key];
+    var out = Object.create(null);
+    var he = NS.hebrewTokens(lineObj.hebrew);
+    // Every word of the line is a candidate, grammar words included: a particle's
+    // answer ("not", "which", "upon") is one of them, and dropping them made every
+    // particle blank or wrong. Grammar words are instead barred per-pair in
+    // pairScore above, which is what keeps precision.
+    var en = englishTokens(lineObj.literal || lineObj.english || '');
+    ASSIGN_CACHE[key] = out;
+    if (!he.length || !en.length) return out;
+    var n = he.length;
+    var m = en.length;
+    var rowCache = Object.create(null);
+    var lightRows = n > 1200;
+    function rowFor(token) {
+      var row = rowCache['k' + token];
+      if (!row) {
+        row = assignmentRow(token, lightRows);
+        rowCache['k' + token] = row;
+      }
+      return row;
+    }
+    if (n > 40 || m > 60) {
+      assignmentLong(he, en, rowFor, out);
+      return out;
+    }
+    var S = [];
+    var i;
+    var j;
+    for (i = 0; i < n; i++) {
+      var row = rowFor(he[i]);
+      var scores = [];
+      for (j = 0; j < m; j++) scores.push(pairScore(row, i, j, en[j], n, m));
+      S.push(scores);
+    }
+    if (WA.ASSIGN_MONOTONE && WA.ASSIGN_MONOTONE_SHORT) {
+      // The same evidence, matched in order: a word may not reach past a
+      // neighbour's rendering, and the line decides which candidate each row
+      // keeps by looking at the whole reading rather than one row at a time.
+      // Off by default — see WA.ASSIGN_MONOTONE_SHORT for the measurement.
+      var edges = [];
+      for (i = 0; i < n; i++) {
+        var mrow = rowFor(he[i]);
+        var mine = [];
+        for (j = 0; j < m; j++) {
+          if (S[i][j] < WA.ASSIGN_NULL_T) continue;
+          mine.push({
+            i: i,
+            j: j,
+            s: S[i][j],
+            owned: !!(mrow.glossWords[en[j]] || mrow.alts[en[j]]),
+          });
+        }
+        edgeMargins(mine, en, edges);
+      }
+      applyMonotone(he, en, edges, out, m);
+      return out;
+    }
+    // Hebrew rows against English columns plus one null column per row,
+    // scored at the floor: a row the passage cannot place honestly is
+    // matched to null inside the optimisation, so it cannot steal a word
+    // on its way to a forced pairing that is then filtered out. Taking
+    // the null option costs exactly the floor, so no surviving real
+    // pairing scores below it.
+    var cost = [];
+    for (i = 0; i < n; i++) {
+      var crow = [];
+      for (j = 0; j < m; j++) crow.push(-S[i][j]);
+      for (j = 0; j < n; j++) crow.push(-WA.ASSIGN_NULL_T);
+      cost.push(crow);
+    }
+    var pairs = hungarian(cost);
+    for (var k = 0; k < pairs.length; k++) {
+      var ii = pairs[k][0];
+      var jj = pairs[k][1];
+      if (jj >= m) continue;
+      var score = S[ii][jj];
+      if (score < WA.ASSIGN_NULL_T) continue;
+      // The margin is against the next-best *different* English word, not
+      // the next occurrence of the same one: "all … all" in one line does
+      // not make "all" ambiguous, its position does the choosing.
+      var alt = -99;
+      for (var c = 0; c < m; c++) if (en[c] !== en[jj] && S[ii][c] > alt) alt = S[ii][c];
+      var margin = score - alt;
+      if (margin < WA.ASSIGN_MIN_MARGIN) continue;
+      // A repeated token keeps its strongest answer, not whichever of its
+      // occurrences the solver happened to list first.
+      if (!out[he[ii]] || score > out[he[ii]].score) {
+        out[he[ii]] = { text: en[jj], score: score, margin: margin, pos: jj, row: ii };
+      }
+    }
+    return out;
+  }
   WA.assignmentFor = assignmentFor;
 
   WA.analyse = function (book, chunk, wordInfo, opts) {
@@ -1961,7 +3383,7 @@
       // other word of the line can be given them.
       if (WA.USE_ALIGNMENT && pass.line.length) {
         var aligned = alignedAnswer(chunk, pass.line[0], wordInfo.word);
-        if (aligned) {
+        if (aligned && !assignmentPrecisionBlocked(wordInfo.word, aligned, pass.line[0])) {
           result.primary = aligned;
           result.listing = [aligned];
           result.occurrences = pass.occurrences;
@@ -2019,6 +3441,13 @@
           result.primary = own;
         }
       }
+      // The per-word statistics above cannot see the passage assignment:
+      // clear anything the precision bars bar, and let the later rungs
+      // (which are gated on the tables) try instead.
+      if (result.primary && !result.selectedCandidate &&
+          assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
+        result.primary = null;
+      }
       // Nothing on the line pinned the word down: give it the rendering this
       // book uses for it, so that every word gets an answer. A grammatical word
       // gets its own gloss, which statistics cannot supply.
@@ -2060,9 +3489,12 @@
             }
           }
           if (spot >= 0 && plan[spot]) {
-            result.primary = { text: plan[spot], label: plan[spot], count: 1, words: plan[spot].split(' ').length, planned: true };
-            result.listing = [result.primary];
-            result.analysed = pass.line.slice(0, 1);
+            var planned = { text: plan[spot], label: plan[spot], count: 1, words: plan[spot].split(' ').length, planned: true };
+            if (!assignmentPrecisionBlocked(wordInfo.word, planned, pass.line[0])) {
+              result.primary = planned;
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+            }
           }
         }
       }
@@ -2076,7 +3508,7 @@
           var lineEnglish3 = pass.line[0].literal || pass.line[0].english || '';
           var lineWords3 = ' ' + englishTokens(lineEnglish3).join(' ') + ' ';
           for (var le = 0; le < entries.length; le++) {
-            if (WA.LEXICON_GATE && lineWords3.indexOf(' ' + entries[le].form + ' ') < 0) continue;
+            if (precisionOn() && WA.LEXICON_GATE && lineWords3.indexOf(' ' + entries[le].form + ' ') < 0) continue;
             if (entries[le].p < WA.LEXICON_MIN_CONFIDENCE) continue;
             {
               result.primary = { text: entries[le].form, label: entries[le].form, count: 0, words: entries[le].form.split(' ').length, fromLexicon: true };
@@ -2120,13 +3552,35 @@
           var lineWords5 = ' ' + englishTokens(lineEnglish5).join(' ') + ' ';
           for (var ae = 0; ae < aligned2.length; ae++) {
             if (aligned2[ae].p < WA.ALIGN_MIN_P) continue;
-            if (lineWords5.indexOf(' ' + aligned2[ae].form + ' ') < 0) continue;
-            result.primary = { text: aligned2[ae].form, label: aligned2[ae].form, count: 0, words: aligned2[ae].form.split(' ').length, fromAlignment: true };
+            var answerForm = aligned2[ae].form;
+            if (lineWords5.indexOf(' ' + answerForm + ' ') < 0) {
+              // A synonym of the table's form, when the line itself uses it:
+              // תקרב is rendered "closer" where the table says "near".
+              var synGroup = WA.SYNONYMS ? synonymGroup(answerForm) : null;
+              var synHit = null;
+              if (synGroup) {
+                var lineTokens5 = englishTokens(lineEnglish5);
+                for (var lt = 0; lt < lineTokens5.length && !synHit; lt++) {
+                  var fam = family(lineTokens5[lt]);
+                  var flat = comparativeStem(lineTokens5[lt]);
+                  for (var sg = 0; sg < synGroup.length; sg++) {
+                    if (family(synGroup[sg]) === fam || comparativeStem(synGroup[sg]) === flat) { synHit = lineTokens5[lt]; break; }
+                  }
+                }
+              }
+              if (!synHit) continue;
+              answerForm = synHit;
+            }
+            result.primary = { text: answerForm, label: answerForm, count: 0, words: answerForm.split(' ').length, fromAlignment: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
             break;
           }
         }
+      }
+      if (result.primary && !result.selectedCandidate &&
+          assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
+        result.primary = null;
       }
       if (result.primary) {
         result.primary.label = originalCase(result.analysed, result.primary.text);
@@ -2134,6 +3588,19 @@
         return result;
       }
       result.reason = result.totalOccurrences ? 'unstable' : 'not-found';
+    }
+    // Elimination pass: the confident words of the line are placed, so a blank
+    // may still be settled by the English words none of them claimed.
+    if (!result.primary && WA.ELIMINATION && opts.line) {
+      var lineEnglish = englishForLine(result.occurrences, opts.line);
+      var filledByElim = eliminationAnswer(wordInfo.word, opts.line, lineEnglish, chunk);
+      if (filledByElim) {
+        result.primary = filledByElim;
+        result.listing = [filledByElim];
+        result.mode = 'analysed';
+        result.reason = 'eliminated';
+        return result;
+      }
     }
     // Phrase fallback: the passage containing the word/phrase.
     var needle = result.multiWord ? wordInfo.phrase : wordInfo.word || wordInfo.phrase;

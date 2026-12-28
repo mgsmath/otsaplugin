@@ -24,8 +24,19 @@ const STOP = new Set(('the a an and or of to in on for with by at from as is are
   'so even thus hence do does did have has had himself herself itself themselves shall will ' +
   'would thou thee thy').split(' '));
 function hebrewTokens(t){const s=String(t||'').replace(NQ,'').replace(/\{[^}]*\}/g,' ').replace(/<[^>]*>/g,' ').replace(/[\u05be\u2010-\u2015]/g,' ').replace(/[0-9]/g,'').replace(/[,.:;!?()[\]{}"']/g,' ');return s.split(/\s+/).filter(x=>x&&HEB.test(x));}
-function englishTokens(t){const s=String(t||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[0-9]+/g,' ');return (s.match(/[a-z]+(?:'[a-z]+)*/g)||[]).filter(w=>!STOP.has(w)&&w.length>1);}
+function englishTokens(t){const s=String(t||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[0-9]+/g,' ');return (s.match(/[a-z]+(?:'[a-z]+)*/g)||[]).filter(w=>w.length>1);}
 function family(w){if(w.length<=3)return w;let t=w.endsWith("'s")?w.slice(0,-2):w;if(t.length>4&&t.endsWith('ies'))t=t.slice(0,-3)+'y';else if(t.length>4&&/(ches|shes|sses|xes)$/.test(t))t=t.slice(0,-2);else if(t.length>3&&/[^su]s$/.test(t))t=t.slice(0,-1);if(t.length>5&&t.endsWith('ing'))t=t.slice(0,-3).replace(/([^aeiouls])\1$/,'$1');else if(t.length>4&&t.endsWith('ed'))t=t.slice(0,-2).replace(/([^aeiouls])\1$/,'$1');if(t.length>3&&t.endsWith('e'))t=t.slice(0,-1);return t;}
+// Editions that mark the literal translation (Koren / Steinsaltz set it in
+// bold) hand over a target far closer to the Hebrew than the whole segment,
+// which also carries the explanation. Reading only the marked text is the
+// cheapest sharpening available.
+function literalText(html){
+  const runs=String(html||'').match(/<b>([\s\S]*?)<\/b>/gi);
+  if(!runs) return null;
+  const text=runs.map(r=>r.replace(/<[^>]*>/g,' ')).join(' ').trim();
+  return text.split(/\s+/).filter(Boolean).length>=3 ? text : null;
+}
+
 function parseChunk(file){const raw=fs.readFileSync(file,'utf8');const s=raw.indexOf('{'),e=raw.lastIndexOf('}');if(s<0||e<0)return null;try{return JSON.parse(raw.slice(s,e+1));}catch(err){return null;}}
 
 const dataDir=process.argv[2], outFile=process.argv[3];
@@ -52,8 +63,10 @@ for(const f of files){
   for(const unit of chunk.units){
     if(!unit.h) continue;
     for(let s=0;s<unit.h.length;s++){
-      const he=unit.h[s], en=unit.e&&unit.e[s];
-      if(!he||!en) continue;
+      const he=unit.h[s], rawEn=unit.e&&unit.e[s];
+      if(!he||!rawEn) continue;
+      const marked=literalText(rawEn);
+      const en=marked||rawEn;
       const toks=hebrewTokens(he), words=englishTokens(en);
       if(!toks.length||!words.length) continue;
       if(toks.length>20) continue;
@@ -90,7 +103,20 @@ for(const tok in tokens){
   kept++;
   out.push(tok+'='+entries.map(e=>formOf[e[0]]+':'+Math.round(e[1]*100)).join(','));
 }
-const body=out.join('\n');
+// Function words are the other half of the job: a particle's rendering is
+// grammatical and the same everywhere, so it does not need the reader's line to
+// vouch for it. They are kept apart because they are used differently.
+const functionWords=[];
+const contentWords=[];
+for(const line of out){
+  const eq=line.indexOf('=');
+  const first=line.slice(eq+1).split(',')[0];
+  const colon=first.lastIndexOf(':');
+  const form=first.slice(0,colon), p=Number(first.slice(colon+1))/100;
+  if(STOP.has(form) && p>=0.6) functionWords.push(line);
+  else contentWords.push(line);
+}
+const body=contentWords.join('\n')+'\n---\n'+functionWords.join('\n');
 fs.writeFileSync(outFile,'window.__OTZ_EN.lexicon("'+'x'+'",function(){return "'+''+'";});\n'+body);
 fs.writeFileSync(outFile,
   '/* Built by build/make_lexicon.js from the pack this ships with. */\n' +

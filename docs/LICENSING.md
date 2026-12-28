@@ -23,6 +23,28 @@ licences; the pipeline reads each version's metadata rather than trusting
 `merged.json`. When no included version supplies a segment, that segment stays
 empty and the reader reports that the translation is unavailable.
 
+## Word-level sources shipped in the pack
+
+Three small tables beside the text are built from separate sources and are
+distributed inside the pack:
+
+- **Jastrow (1903)**, *Dictionary of the Targumim, Talmud Babli, Yerushalmi and
+  Midrashic Literature* — public domain. Fetched as JSONL from a pinned revision
+  of the UniquePixels/jastrow transcription by `build/make_dictionary.js`.
+- **Wiktionary Hebrew entries** (wiktextract, kaikki.org) — CC BY-SA. Extracted
+  by the same script for the modern Hebrew side.
+- **Open Scriptures Hebrew Bible (morphhb)** — CC BY 4.0, credit: *Open
+  Scriptures Hebrew Bible*. Tanach morphology and Strong's lemma per word,
+  fetched at a pinned commit by `build/fetch_morph.sh`.
+- **Strong's Hebrew dictionary (1890)**, from openscriptures/HebrewLexicon —
+  public domain. The glosses of each lemma, read by `build/make_morph.py`.
+
+The morphology and Strong's tables are consulted only for a word the book, the
+library lexicon and the Jastrow dictionary could not answer, only inside the
+thirty-nine books of the Tanach, and only with a gloss the reader's own line
+uses. Removing the credit for the Open Scriptures Hebrew Bible while
+redistributing a pack that carries those tags is not permitted by CC BY 4.0.
+
 ## Internal provenance
 
 The pack keeps the contributing version, licence and source URL as data metadata.

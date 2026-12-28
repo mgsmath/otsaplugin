@@ -1308,6 +1308,11 @@
       NS.settings.dictionary = ev.target.checked;
       NS.saveSettings();
     });
+    on('opt-assignment', 'change', function (ev) {
+      NS.settings.assignment = ev.target.checked;
+      NS.saveSettings();
+      repaintActive();
+    });
     on('opt-alignment', 'change', function (ev) {
       NS.settings.alignment = ev.target.checked;
       NS.saveSettings();
@@ -1399,6 +1404,7 @@
     }
     setChecked('opt-numbers', NS.settings.numbers);
     setChecked('opt-dictionary', NS.settings.dictionary !== false);
+    setChecked('opt-assignment', NS.settings.assignment !== false);
     setChecked('opt-alignment', NS.settings.alignment === true);
     setChecked('opt-split-default', NS.settings.splitNewPages);
     setValue('opt-order', NS.settings.order);

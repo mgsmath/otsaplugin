@@ -1170,13 +1170,40 @@
     return !!LEXICON;
   };
 
-  /** The lexicon's entries for a token, allowing one leading prefix letter. */
+  // The forms a word can wear: a prefix (and the common two-letter stacks) and a
+  // suffix. The table is keyed by the stem the library itself uses, so a form
+  // the table never saw is found by undressing it - and only an attested stem
+  // is in the table to be found.
+  var LEX_PREFIXES = ['וה', 'וב', 'ול', 'ומ', 'וש', 'כש', 'מה', 'ו', 'ה', 'ב', 'כ', 'ל', 'מ', 'ש', 'ד', 'ק'];
+  var LEX_SUFFIXES = ['יהם', 'יהן', 'יכם', 'יכן', 'ינו', 'אני', 'ים', 'ות', 'יו', 'יה', 'יך', 'כם', 'כן', 'ין', 'י', 'ך', 'ם', 'ן', 'ה', 'ת', 'א'];
+
+  /** The lexicon's entries for a token, undressed to the stem the library uses. */
   function lexiconEntries(token) {
     if (!LEXICON) return null;
     var hit = LEXICON[token];
     if (hit) return hit;
-    if (token.length > 4 && 'והבכלמשד'.indexOf(token.charAt(0)) >= 0) {
-      return LEXICON[token.slice(1)] || null;
+    if (token.length < 4) return null;
+    var i;
+    for (i = 0; i < LEX_PREFIXES.length; i++) {
+      var pre = LEX_PREFIXES[i];
+      if (token.indexOf(pre) !== 0) continue;
+      var rest = token.slice(pre.length);
+      if (rest.length < 3) continue;
+      if (LEXICON[rest]) return LEXICON[rest];
+      for (var j = 0; j < LEX_SUFFIXES.length; j++) {
+        var suf = LEX_SUFFIXES[j];
+        if (rest.length - suf.length < 3) continue;
+        if (rest.slice(-suf.length) !== suf) continue;
+        var stem = rest.slice(0, -suf.length);
+        if (LEXICON[stem]) return LEXICON[stem];
+      }
+    }
+    for (var k = 0; k < LEX_SUFFIXES.length; k++) {
+      var s2 = LEX_SUFFIXES[k];
+      if (token.length - s2.length < 3) continue;
+      if (token.slice(-s2.length) !== s2) continue;
+      var bare = token.slice(0, -s2.length);
+      if (LEXICON[bare]) return LEXICON[bare];
     }
     return null;
   }

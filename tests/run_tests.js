@@ -2398,6 +2398,26 @@ async function main() {
     }
   });
 
+  // ---- a title answers as a title -----------------------------------------
+  group('titles are not content words');
+  test('רבי answers the title the line uses, never the verb beside it', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = {
+      book: 'Berakhot',
+      units: [{ h: ['אמר רבי יוחנן'], e: ['R. Johanan said'] }],
+    };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'רבי' }), { line: 'אמר רבי יוחנן', preferredUnit: 1 });
+    assert(r.primary && /^(R\.|Rabbi)$/.test(r.primary.text), 'רבי must answer as the title (got ' + (r.primary && r.primary.text) + ')');
+  });
+  test('a title in Tanach keeps its own sense', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Genesis', units: [{ h: ['רבי'], e: ['my master'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'רבי' }), { line: 'רבי', preferredUnit: 1 });
+    assert(!r.primary || r.primary.text !== 'Rabbi', 'Tanach must not take the academy title (got ' + (r.primary && r.primary.text) + ')');
+  });
+
   // ---- Summary ------------------------------------------------------------
   process.stdout.write('\n' + '─'.repeat(60) + '\n');
   process.stdout.write(passed + ' passed, ' + failures.length + ' failed\n');

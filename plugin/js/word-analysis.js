@@ -1197,6 +1197,7 @@
   // The settings switch decides; a caller that sets WA.USE_DICTIONARY directly
   // (tests, the measuring harness) keeps the last word.
   WA.USE_DICTIONARY = null;
+  WA.ALIGN_MIN_P = 0.35;
   function dictionaryOn() {
     if (WA.USE_DICTIONARY !== null) return WA.USE_DICTIONARY;
     return !NS.settings || NS.settings.dictionary !== false;
@@ -1275,6 +1276,85 @@
       if (DICTIONARY[bare]) return DICTIONARY[bare];
     }
     return null;
+  }
+
+  // ---- the statistical alignment table -------------------------------------------
+  //
+  // Trained offline over the library's own Hebrew-English segments (IBM Model 1
+  // with EM): every Hebrew word of a line may explain any English word of it, and
+  // the probabilities settle which one did. It answers words no dictionary lists,
+  // and about four in five of its answers are right, which is why it ships behind
+  // an experimental switch that starts off.
+  var ALIGNMENT = null;
+  var alignmentState = 'idle';
+  // Distinct from WA.USE_ALIGNMENT above, which is the older alignment-DP path.
+  WA.USE_ALIGN_TABLE = null;
+
+  function parseAlignment() {
+    var raw = NS.alignmentData;
+    if (!raw) return null;
+    var map = Object.create(null);
+    raw.split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      var entries = [];
+      line.slice(eq + 1).split(',').forEach(function (item) {
+        var colon = item.lastIndexOf(':');
+        if (colon < 1) return;
+        entries.push({ form: item.slice(0, colon), p: Number(item.slice(colon + 1)) });
+      });
+      if (entries.length) map[line.slice(0, eq)] = entries;
+    });
+    return map;
+  }
+
+  function ensureAlignment() {
+    if (alignmentState !== 'idle') return;
+    alignmentState = 'loading';
+    if (typeof document === 'undefined' || !document.createElement) {
+      alignmentState = 'absent';
+      return;
+    }
+    var el = document.createElement('script');
+    el.src = 'data/alignment.js';
+    el.async = false;
+    el.onload = function () {
+      ALIGNMENT = parseAlignment();
+      alignmentState = ALIGNMENT ? 'ready' : 'absent';
+    };
+    el.onerror = function () {
+      alignmentState = 'absent';
+    };
+    document.head.appendChild(el);
+  }
+
+  /** Hand the table straight in (tests, and a pack that inlines it). */
+  WA.loadAlignmentData = function (raw) {
+    NS.alignmentData = raw;
+    ALIGNMENT = parseAlignment();
+    alignmentState = ALIGNMENT ? 'ready' : 'absent';
+    return !!ALIGNMENT;
+  };
+
+  function alignmentOn() {
+    if (WA.USE_ALIGN_TABLE !== null) return WA.USE_ALIGN_TABLE;
+    return !!(NS.settings && NS.settings.alignment === true);
+  }
+
+  /**
+   * The alignment's renderings for a token.
+   *
+   * Exact match only. Undressing a form to its stem was measured and thrown
+   * away: a stem's probabilities belong to the stem, and applying them to
+   * another form of it produced answers like תם -> "redeem and can".
+   */
+  function alignmentEntries(token) {
+    if (!ALIGNMENT) {
+      ensureAlignment();
+      return null;
+    }
+    return ALIGNMENT[token] || null;
   }
 
   // The forms a word can wear: a prefix (and the common two-letter stacks) and a
@@ -1845,6 +1925,23 @@
             }
             if (!chosen) continue;
             result.primary = { text: chosen, label: chosen, count: 0, words: chosen.split(' ').length, fromDictionary: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
+      // The experimental alignment table answers last of all: it is the least
+      // sure of the sources, so it never overrules one of them.
+      if (!result.primary && alignmentOn() && pass.line.length) {
+        var aligned2 = alignmentEntries(wordInfo.word);
+        if (aligned2) {
+          var lineEnglish5 = pass.line[0].literal || pass.line[0].english || '';
+          var lineWords5 = ' ' + englishTokens(lineEnglish5).join(' ') + ' ';
+          for (var ae = 0; ae < aligned2.length; ae++) {
+            if (aligned2[ae].p < WA.ALIGN_MIN_P) continue;
+            if (lineWords5.indexOf(' ' + aligned2[ae].form + ' ') < 0) continue;
+            result.primary = { text: aligned2[ae].form, label: aligned2[ae].form, count: 0, words: aligned2[ae].form.split(' ').length, fromAlignment: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
             break;

@@ -95,6 +95,15 @@ echo "==> [3a/6] bilingual dictionary (Jastrow + Hebrew, for words the library n
 node build/make_dictionary.js plugin/data/dictionary.js
 node build/make_dictionary.js dist/full-data/dictionary.js
 
+echo "==> [3a/6] Tanach morphology and Strong's lexicon (public domain, pinned)"
+# The Open Scriptures Hebrew Bible tags every Tanach word with its Strong's lemma
+# and its part of speech; Strong's glosses that lemma. A form the pack has never
+# seen can then be answered from the lemma it belongs to, and only with a gloss
+# the reader's own line carries. Tanach only: no other book has these tags.
+./build/fetch_morph.sh build/.cache/morph
+python3 build/make_morph.py build/.cache/morph/oshb build/.cache/morph/HebrewStrong.xml plugin/data/morph.js
+cp plugin/data/morph.js dist/full-data/morph.js
+
 echo "==> [3b/6] statistical alignment table (experimental switch, off by default)"
 # IBM Model 1 with EM over the library's own parallel segments: every Hebrew word
 # of a line may explain any English word of it, and the probabilities settle which

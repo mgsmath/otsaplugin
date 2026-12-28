@@ -947,6 +947,35 @@ async function main() {
     eq(ask().primary, null);
     WA.loadLexiconData('');
   });
+  await test('a Tanach word the pack never rendered is answered from its lemma', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otz-morph-'));
+    try {
+      const write = (name, body) => {
+        fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'data', name), 'window.__OTZ_EN = window.__OTZ_EN || {};\n' + body + '\n');
+      };
+      write('alignment.js', 'window.__OTZ_EN.alignmentData = {};');
+      write('lexicon.js', 'window.__OTZ_EN.lexiconData = "";');
+      write('dictionary.js', 'window.__OTZ_EN.dictionaryData = "";');
+      // One surface the pack has never rendered, its lemma, and that lemma's
+      // Strong's glosses. The line uses one of them.
+      write('morph.js', 'window.__OTZ_EN.morphData = "אבגד=H1:v";\n' +
+                        'window.__OTZ_EN.strongData = "H1=xyzzy|plugh";');
+      const p = loadPlugin(false, { dataDir: dir });
+      const WA = p.NS.WordAnalysis;
+      const unit = { h: ['אבגד'], e: ['xyzzy'] };
+      const tanach = { book: 'Genesis', units: [unit] };
+      const r = WA.analyse(tanach, tanach, WA.wordFromPayload({ selectedText: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+      assert(r.primary && r.primary.text === 'xyzzy', 'the lemma gloss the line carries answers the word (got ' + (r.primary && r.primary.text) + ')');
+      // The tags are the Hebrew Bible's: the same letters in a mishnah are
+      // another language and must not be answered from them.
+      const mishnah = { book: 'Mishnah Bava Kamma', units: [unit] };
+      const m = WA.analyse(mishnah, mishnah, WA.wordFromPayload({ selectedText: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+      eq(m.primary, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   await test('an unmatched word turns the menu item into a passage-translation button', async () => {
     const e = loadPlugin({
       'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),

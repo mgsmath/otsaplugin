@@ -3081,8 +3081,20 @@
     var text = String(primary.text).toLowerCase().trim();
     if (!text || text.indexOf(' ') >= 0) return false;
     if (text.slice(-3) === 'ing') return false;
-    return !!ASSIGN_VERBISH[text];
+    if (!ASSIGN_VERBISH[text]) return false;
+    // Third person and past only. The participle rule is about a verb that
+    // belongs to the token beside this one, and that is the shape those take
+    // (says, commanded). An imperative or a bare "go" is how a translator
+    // renders a participle of instruction, and Gemara lines are full of them.
+    if (text.slice(-1) === 's' || text.slice(-2) === 'ed') return true;
+    return !!VERB_PAST[text];
   }
+
+  // The irregular pasts a line puts beside a participle.
+  var VERB_PAST = Object.create(null);
+  ('said put gave made took came went saw knew wrote spoke ate drank ran sat stood found held brought ' +
+    'thought told became began kept left meant met paid read sent heard built')
+    .split(' ').forEach(function (w) { VERB_PAST[w] = true; });
 
   function functionWordMismatch(word, primary) {
     if (!WA.FUNCTION_MISMATCH) return false;

@@ -62,9 +62,16 @@
             <span>Use the dictionary for words the library never translated</span>
           </label>
           <label class="row">
+            <input type="checkbox" id="opt-assignment" />
+            <span>Match the whole passage before translating a word</span>
+          </label>
+          <label class="row">
             <input type="checkbox" id="opt-alignment" />
             <span>Try the statistical alignment table (experimental)</span>
           </label>
+          <p class="note">
+            Passage matching pairs each Hebrew word with one English word of the same line and answers only the words it can place; the rest show the passage. It is on for the books where it was checked word by word: Genesis, Mishnah Bava Kamma and Siddur Ashkenaz. Other books keep the older behaviour until they are checked the same way.
+          </p>
           <p class="note">
             Trained on the library's own Hebrew-English pairs, it answers words no dictionary lists. About four in five of its extra answers are right, so it is off by default and worth turning on only if you would rather see a guess than a blank.
           </p>

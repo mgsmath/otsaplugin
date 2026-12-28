@@ -51,6 +51,10 @@ def normalize_hebrew(text: str) -> str:
     # A line break separates words (Shulchan Arukh's heading ends in one).
     out = strip_tags(_BREAK_RE.sub(" ", text))
     out = _html.unescape(out)
+    # A maqaf joins two words on the page but not in the language: the reader
+    # must be able to click either half, and the word tables know the halves,
+    # not the joined string. It separates, it does not disappear.
+    out = out.replace("\u05be", " ")
     out = _HE_STRIP_RE.sub("", out)
     out = _PUNCT_TAIL_RE.sub("", out)
     out = _WS_RE.sub(" ", out)

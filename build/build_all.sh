@@ -88,6 +88,13 @@ echo "==> [3/6] rendering lexicon (Hebrew word -> English words, counted over th
 node build/make_lexicon.js plugin/data plugin/data/lexicon.js
 node build/make_lexicon.js dist/full-data dist/full-data/lexicon.js
 
+echo "==> [3a/6] bilingual dictionary (Jastrow + Hebrew, for words the library never rendered)"
+# Public domain sources, pinned: Jastrow 1903 for the Talmudic Aramaic, the
+# Wiktionary Hebrew extraction for the rest. Consulted only after the book and
+# the lexicon have both failed, and only behind the settings switch.
+node build/make_dictionary.js plugin/data/dictionary.js
+node build/make_dictionary.js dist/full-data/dictionary.js
+
 echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"
 python3 build/make_otzenpack.py --pack-dir dist/extended-pack \
   --exclude-manifest dist/pack/manifest.json --out dist/otsaplugin-extended.otzenpack

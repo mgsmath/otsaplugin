@@ -1304,6 +1304,10 @@
       NS.saveSettings();
       repaintActive();
     });
+    on('opt-dictionary', 'change', function (ev) {
+      NS.settings.dictionary = ev.target.checked;
+      NS.saveSettings();
+    });
     on('opt-order', 'change', function (ev) {
       NS.settings.order = ev.target.value;
       NS.saveSettings();
@@ -1390,6 +1394,7 @@
       follow.textContent = NS.settings.follow ? NS.t('עוקב אחרי הקורא: פעיל') : NS.t('עקוב אחרי הקורא');
     }
     setChecked('opt-numbers', NS.settings.numbers);
+    setChecked('opt-dictionary', NS.settings.dictionary !== false);
     setChecked('opt-split-default', NS.settings.splitNewPages);
     setValue('opt-order', NS.settings.order);
     var root = document.documentElement;

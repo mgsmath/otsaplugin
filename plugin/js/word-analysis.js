@@ -1185,6 +1185,98 @@
     return !!LEXICON;
   };
 
+  // ---- the shipped dictionary ----------------------------------------------------
+  //
+  // Jastrow for the Talmudic Aramaic and a Hebrew-English list for the rest,
+  // built into the pack by build/make_dictionary.js. It answers words no
+  // statistics in the library can reach, and, like the lexicon, only with a
+  // sense the reader's own line carries. A reader who would rather have the
+  // speed than the extra words turns it off in settings.
+  var DICTIONARY = null;
+  var dictionaryState = 'idle';
+  // The settings switch decides; a caller that sets WA.USE_DICTIONARY directly
+  // (tests, the measuring harness) keeps the last word.
+  WA.USE_DICTIONARY = null;
+  function dictionaryOn() {
+    if (WA.USE_DICTIONARY !== null) return WA.USE_DICTIONARY;
+    return !NS.settings || NS.settings.dictionary !== false;
+  }
+
+  function parseDictionary() {
+    var raw = NS.dictionaryData;
+    if (!raw) return null;
+    var map = Object.create(null);
+    raw.split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      map[line.slice(0, eq)] = line.slice(eq + 1).split('|');
+    });
+    return map;
+  }
+
+  function ensureDictionary() {
+    if (dictionaryState !== 'idle') return;
+    dictionaryState = 'loading';
+    if (typeof document === 'undefined' || !document.createElement) {
+      dictionaryState = 'absent';
+      return;
+    }
+    var el = document.createElement('script');
+    el.src = 'data/dictionary.js';
+    el.async = false;
+    el.onload = function () {
+      DICTIONARY = parseDictionary();
+      dictionaryState = DICTIONARY ? 'ready' : 'absent';
+    };
+    el.onerror = function () {
+      dictionaryState = 'absent';
+    };
+    document.head.appendChild(el);
+  }
+
+  /** Hand the table straight in (tests, and a pack that inlines it). */
+  WA.loadDictionaryData = function (raw) {
+    NS.dictionaryData = raw;
+    DICTIONARY = parseDictionary();
+    dictionaryState = DICTIONARY ? 'ready' : 'absent';
+    return !!DICTIONARY;
+  };
+
+  /** The dictionary's senses for a token, undressed the way the lexicon is. */
+  function dictionarySenses(token) {
+    if (!DICTIONARY) {
+      ensureDictionary();
+      return null;
+    }
+    var hit = DICTIONARY[token];
+    if (hit) return hit;
+    if (token.length < 4) return null;
+    var i;
+    for (i = 0; i < LEX_PREFIXES.length; i++) {
+      var pre = LEX_PREFIXES[i];
+      if (token.indexOf(pre) !== 0) continue;
+      var rest = token.slice(pre.length);
+      if (rest.length < 3) continue;
+      if (DICTIONARY[rest]) return DICTIONARY[rest];
+      for (var j = 0; j < LEX_SUFFIXES.length; j++) {
+        var suf = LEX_SUFFIXES[j];
+        if (rest.length - suf.length < 3) continue;
+        if (rest.slice(-suf.length) !== suf) continue;
+        var stem = rest.slice(0, -suf.length);
+        if (DICTIONARY[stem]) return DICTIONARY[stem];
+      }
+    }
+    for (var k = 0; k < LEX_SUFFIXES.length; k++) {
+      var s2 = LEX_SUFFIXES[k];
+      if (token.length - s2.length < 3) continue;
+      if (token.slice(-s2.length) !== s2) continue;
+      var bare = token.slice(0, -s2.length);
+      if (DICTIONARY[bare]) return DICTIONARY[bare];
+    }
+    return null;
+  }
+
   // The forms a word can wear: a prefix (and the common two-letter stacks) and a
   // suffix. The table is keyed by the stem the library itself uses, so a form
   // the table never saw is found by undressing it - and only an attested stem
@@ -1732,6 +1824,30 @@
               result.analysed = pass.line.slice(0, 1);
               break;
             }
+          }
+        }
+      }
+      // The dictionary answers what the library never rendered: a word used
+      // once, an Aramaic form outside the pack's books. Same rule as the
+      // lexicon - only a sense this line's English actually carries.
+      if (!result.primary && dictionaryOn() && pass.line.length) {
+        var senses = dictionarySenses(wordInfo.word);
+        if (senses) {
+          var lineEnglish4 = pass.line[0].literal || pass.line[0].english || '';
+          var lineWords4 = ' ' + englishTokens(lineEnglish4).join(' ') + ' ';
+          for (var ds = 0; ds < senses.length; ds++) {
+            var parts = String(senses[ds]).toLowerCase().split(/[,;\/]/);
+            var chosen = null;
+            for (var dp = 0; dp < parts.length; dp++) {
+              var candidate = parts[dp].replace(/[^a-z' -]/g, '').replace(/\s+/g, ' ').trim();
+              if (!candidate) continue;
+              if (lineWords4.indexOf(' ' + candidate + ' ') >= 0) { chosen = candidate; break; }
+            }
+            if (!chosen) continue;
+            result.primary = { text: chosen, label: chosen, count: 0, words: chosen.split(' ').length, fromDictionary: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
           }
         }
       }

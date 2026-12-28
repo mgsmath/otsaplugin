@@ -157,6 +157,7 @@
     splitNewPages: true, // new pages open beside the reader in Otzaria's split view: reader on the left, English on the right
     order: 'hebrew-first', // side-by-side order: 'hebrew-first' (Hebrew left) | 'english-first'
     numbers: true,
+    dictionary: true, // consult the shipped Jastrow/Hebrew dictionary for words the library never rendered; off = today's speed
     density: 'comfortable', // 'compact' | 'comfortable'
     fontScale: 1,
     librarySources: null, // { builtinDisabled, imports }; null until configured

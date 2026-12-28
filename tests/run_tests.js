@@ -138,7 +138,11 @@ function loadPlugin(sdkHandlers, opts = {}) {
     if (child.tagName === 'SCRIPT' && child.src) {
       loadedSrcs.push(child.src);
       const p = path.join(PLUGIN, decodeURIComponent(child.src));
-      if (!opts.fixture && fs.existsSync(p)) {
+      const local = opts.dataDir ? path.join(opts.dataDir, decodeURIComponent(child.src)) : null;
+      if (local && fs.existsSync(local)) {
+        vm.runInContext(fs.readFileSync(local, 'utf8'), sandbox, { filename: child.src });
+        if (typeof child.onload === 'function') child.onload();
+      } else if (!opts.fixture && fs.existsSync(p)) {
         vm.runInContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: child.src });
         if (typeof child.onload === 'function') child.onload();
       } else if (child.src === 'data/manifest.js') {
@@ -902,7 +906,9 @@ async function main() {
     eq(WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'חמה' }, {}), {}).primary.text, 'sun');
   });
   await test('the library lexicon answers a word this book uses only twice', () => {
-    const WA = viewEnv.NS.WordAnalysis;
+    // Its own bare environment: the point is that the lexicon, and nothing else,
+    // answers this word, so no real table may be loaded behind it.
+    const WA = loadPlugin(false, { fixture: true }).NS.WordAnalysis;
     const h = ['בזאת הברכה אשר ברך', 'על ההר הזה נגלה', 'דבר אחר לגמרי', 'עוד דבר אחד'];
     const e = ['This is the blessing with which he blessed.', 'On this mountain he appeared.', 'Something else entirely.', 'Another thing at all.'];
     for (let i = 0; i < 20; i++) { h.push('שאלה אחרת'); e.push('Another question.'); }
@@ -914,6 +920,31 @@ async function main() {
     eq(withLex.primary.text, 'blessing');
     const elsewhere = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'ברכה' }, {}), { line: h[2] });
     eq(elsewhere.primary, null);
+    WA.loadLexiconData('');
+  });
+  await test('the settings switch turns the precision gates off and on', () => {
+    const p = loadPlugin(false, { fixture: true });
+    const WA = p.NS.WordAnalysis;
+    const h = ['בזאת הברכה אשר ברך', 'על ההר הזה נגלה', 'דבר ברכה לגמרי', 'עוד דבר אחד'];
+    const e = ['This is the blessing with which he blessed.', 'On this mountain he appeared.', 'Something else entirely.', 'Another thing at all.'];
+    for (let i = 0; i < 20; i++) { h.push('שאלה אחרת'); e.push('Another question.'); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    const ask = () => WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'ברכה' }, {}), { line: h[2] });
+    eq(WA.loadLexiconData('ברכה=blessing:91\nברך=blessed:88'), true);
+    // The default is the accurate side: a rendering this line does not use is
+    // not shown.
+    eq(WA.precisionOn(), true);
+    eq(ask().primary, null);
+    // More answers: the same line now gets the book's own rendering.
+    p.NS.settings.answers = true;
+    WA.clearCaches();
+    eq(WA.precisionOn(), false);
+    eq(ask().primary && ask().primary.text, 'blessing');
+    // And back again: the switch is not one-way, and no cached answer survives.
+    p.NS.settings.answers = false;
+    WA.clearCaches();
+    eq(WA.precisionOn(), true);
+    eq(ask().primary, null);
     WA.loadLexiconData('');
   });
   await test('an unmatched word turns the menu item into a passage-translation button', async () => {
@@ -2309,6 +2340,30 @@ async function main() {
       assert(src.indexOf('edition-lite') < 0, 'the source plugin is not modified by the lite build');
       const mf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'manifest.json'), 'utf8'));
       eq(mf.id, 'org.sefaria.otzaria-english', 'source manifest unchanged');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+
+  // ---- the data tables reach the matcher ----------------------------------
+  group('data tables reach the matcher');
+  test('each shipped table loads through the pack path and changes an answer', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otz-tables-'));
+    try {
+      const write = (name, key, payload) => {
+        fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'data', name),
+          'window.__OTZ_EN = window.__OTZ_EN || {};\nwindow.__OTZ_EN.' + key + ' = ' + JSON.stringify(payload) + ';\n');
+      };
+      write('alignment.js', 'alignmentData', 'אבגד=xyzzy:0.9900');
+      write('lexicon.js', 'lexiconData', 'אבגד=xyzzy:9');
+      write('dictionary.js', 'dictionaryData', 'אבגד=xyzzy');
+      const p = loadPlugin(false, { dataDir: dir });
+      const WA = p.NS.WordAnalysis;
+      const chunk = { units: [{ h: ['אבגד'], e: ['xyzzy'] }], book: 'Test' };
+      const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+      assert(r.primary && r.primary.text === 'xyzzy', 'the three tables must reach the matcher through the pack script path and answer the word (got ' + (r.primary && r.primary.text) + ')');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

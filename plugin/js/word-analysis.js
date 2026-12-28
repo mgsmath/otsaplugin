@@ -1253,6 +1253,49 @@
     'לו': 'to him', 'לה': 'to her', 'ההם': 'those', 'המה': 'those',
     'בהם': 'in them', 'להם': 'to them', 'כמוהו': 'like him',
   };
+  /**
+   * Titles are not content words. A Gemara line puts "said" beside רבי and the
+   * statistics hand the title the verb; elsewhere they hand it the plural
+   * ("rabbis") or a neighbouring name ("name"). The word means the title and
+   * nothing else, so it answers with the title - the form the reader's own line
+   * uses when it carries one, its own gloss otherwise. Tanach is left alone:
+   * there רבי is "my master", not the rabbi of the academy.
+   */
+  var TITLE_FORMS = {
+    'רבי': ['rabbi', 'r.', 'r', 'rebbe', 'rebbi'],
+    'רבן': ['rabban'],
+    'רבנן': ['sages', 'rabbis', 'rabbi'],
+    'מר': ['master', 'mar']
+  };
+  var TITLE_GLOSS = {
+    'רבי': 'Rabbi', 'רבן': 'Rabban', 'רבנן': 'the Sages', 'מר': 'Master'
+  };
+
+  function titleFor(token) {
+    return TITLE_FORMS[token] ? token : null;
+  }
+
+  /**
+   * What a title token must answer, or undefined when the primary already is
+   * the title. The line's own form wins, so the reader sees "R." where the
+   * translator wrote "R." and "Rabbi" where he wrote "Rabbi".
+   */
+  function titleAnswer(token, lineEnglish, primaryText) {
+    var key = titleFor(token);
+    if (!key) return undefined;
+    var accepted = TITLE_FORMS[key];
+    var have = String(primaryText || '').toLowerCase().trim();
+    if (accepted.indexOf(have) >= 0) return undefined;
+    var words = String(lineEnglish || '').toLowerCase().split(/[^a-z.]+/).filter(Boolean);
+    for (var i = 0; i < accepted.length; i++) {
+      if (words.indexOf(accepted[i]) < 0) continue;
+      var form = accepted[i];
+      if (form === 'r' || form === 'r.') return 'R.';
+      return form.charAt(0).toUpperCase() + form.slice(1);
+    }
+    return TITLE_GLOSS[key];
+  }
+
   WA.FUNCTION_GLOSS = FUNCTION_GLOSS;
 
   /**
@@ -3536,6 +3579,20 @@
         if (wider.length > exact.length) exact = wider;
       }
       var pass = renderingsFor(chunk, exact, opts);
+      // A title is not a content word: the answer is the title, before any rung
+      // speaks. Berakhot's statistics hand רבי the "said" beside it, and no line
+      // ever means that. Tanach keeps its own sense of רבי ("my master").
+      if (!tanachBook(chunk) && titleFor(wordInfo.word)) {
+        var titleLine0 = pass.line.length ? (pass.line[0].english || '') : '';
+        var titleText = titleAnswer(wordInfo.word, titleLine0, '');
+        result.primary = { text: titleText, label: titleText, count: 1, words: 1, title: true };
+        result.listing = [result.primary];
+        result.occurrences = pass.occurrences;
+        result.totalOccurrences = pass.occurrences.length;
+        result.analysed = pass.line.slice(0, 1);
+        result.mode = 'analysed';
+        return result;
+      }
       // His method: the passage is matched as a whole, one English word to one
       // Hebrew word. A word the passage places comes from there and from
       // nowhere else, so the rest of the ladder never overrules it.

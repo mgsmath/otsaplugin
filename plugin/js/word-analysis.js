@@ -32,6 +32,7 @@
   // and the elimination pass, which were measured as safe either way.
   WA.PRECISION = true;
   WA.FUNCTION_MISMATCH = true;
+  WA.DEFINITE_VERB_GATE = true;
   WA.SYNONYMS = true;
   WA.ELIMINATION = true;
   WA.ELIM_MIN_P = 0.5;
@@ -981,6 +982,7 @@
     // The same rule as every other rung: a bare function word is not the
     // rendering of a content word.
     if (functionWordMismatch(word, { text: chosen.text })) return null;
+    if (definiteParticipleVerbMismatch(word, { text: chosen.text })) return null;
     return { text: chosen.text, label: chosen.text, count: 0, words: 1, fromElimination: true };
   }
 
@@ -3064,6 +3066,24 @@
   ('the of and in on out to for with that a an by from at as is was were be been being it this these those which who whom whose he she they you i we not no all any his her their its my your our one there here now then so if when what how why').split(' ')
     .forEach(function (w) { BARE_FUNCTION[w] = true; });
 
+  /**
+   * A definite participle is "the one who ..." - the article plus a verb form
+   * used as a noun. Its rendering is participial ("says" never is), so a bare
+   * finite verb beside it belongs to another word of the line: Mishneh Torah's
+   * "the one who enters" takes "says" from the אומר next to it, and the reader
+   * is told the wrong thing about the word he touched. Only the shape is
+   * judged, and only for a single-word answer, so a phrase is untouched.
+   */
+  function definiteParticipleVerbMismatch(word, primary) {
+    if (!WA.DEFINITE_VERB_GATE) return false;
+    if (!primary || !primary.text) return false;
+    if (!word || word.charAt(0) !== '\u05d4' || word.length < 4) return false;
+    var text = String(primary.text).toLowerCase().trim();
+    if (!text || text.indexOf(' ') >= 0) return false;
+    if (text.slice(-3) === 'ing') return false;
+    return !!ASSIGN_VERBISH[text];
+  }
+
   function functionWordMismatch(word, primary) {
     if (!WA.FUNCTION_MISMATCH) return false;
     if (!primary || !primary.text) return false;
@@ -3080,6 +3100,7 @@
     if (!precisionOn()) return false;
     if (!primary || !primary.text) return false;
     if (functionWordMismatch(word, primary)) return true;
+    if (definiteParticipleVerbMismatch(word, primary)) return true;
     var text = String(primary.text).toLowerCase();
     var words = text.split(/\s+/).filter(Boolean);
     if (isObjectMarkerToken(word)) return true;
@@ -3600,6 +3621,7 @@
         var assigned = assignmentFor(chunk, pass.line[0]);
         var mine = assigned[wordInfo.word];
         if (mine && functionWordMismatch(wordInfo.word, mine)) mine = null;
+        if (mine && definiteParticipleVerbMismatch(wordInfo.word, mine)) mine = null;
         if (mine) {
           result.primary = { text: mine.text, label: mine.text, count: 1, words: mine.text.split(' ').length, assigned: true };
           result.listing = [result.primary];
@@ -3965,6 +3987,22 @@
    * Draw a word-analysis result into the render host. `page.wordReq` is read
    * for the "full passage" button. Returns false (no scroll-to-segment).
    */
+  // The definite-participle rule holds on every path out of `analyse` - the
+  // assignment, the alignment, the lexicon rendering and the listing all end
+  // somewhere different - so it is applied once, to whatever came back.
+  (function () {
+    var inner = WA.analyse;
+    WA.analyse = function (book, chunk, wordInfo, opts) {
+      var result = inner(book, chunk, wordInfo, opts);
+      if (result && result.primary && !(opts && opts.selectedCandidate) &&
+          definiteParticipleVerbMismatch(wordInfo && wordInfo.word, result.primary)) {
+        result.primary = null;
+        result.listing = [];
+      }
+      return result;
+    };
+  })();
+
   WA.renderPage = function (page, result, book) {
     var host = NS.renderHost();
     if (!host) return false;

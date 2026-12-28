@@ -2418,6 +2418,23 @@ async function main() {
     assert(!r.primary || r.primary.text !== 'Rabbi', 'Tanach must not take the academy title (got ' + (r.primary && r.primary.text) + ')');
   });
 
+  // ---- a definite participle is not a finite verb -------------------------
+  group('definite participles');
+  test('a Mishneh Torah participle does not take the verb beside it', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Mishneh Torah, Blessings', units: [{ h: ['הנכנס למרחץ אומר'], e: ['One who enters a bath house says'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'הנכנס' }), { line: 'הנכנס למרחץ אומר', preferredUnit: 1 });
+    assert(!r.primary || r.primary.text.toLowerCase() !== 'says', 'הנכנס must not answer "says" (got ' + (r.primary && r.primary.text) + ')');
+  });
+  test('a participial rendering still stands', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Mishneh Torah, Blessings', units: [{ h: ['הרואה'], e: ['one who sees'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'הרואה' }), { line: 'הרואה', preferredUnit: 1 });
+    assert(!r.primary || r.primary.text.toLowerCase().slice(-3) === 'ing' || r.primary.text.toLowerCase().indexOf('one who') === 0, 'a participle keeps a participial answer (got ' + (r.primary && r.primary.text) + ')');
+  });
+
   // ---- Summary ------------------------------------------------------------
   process.stdout.write('\n' + '─'.repeat(60) + '\n');
   process.stdout.write(passed + ' passed, ' + failures.length + ' failed\n');

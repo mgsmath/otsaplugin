@@ -105,11 +105,15 @@ python3 build/make_alignment.py dist/full-data dist/full-data/alignment.js --seg
 # scripts, and a bare JSON file throws a syntax error there, so it never
 # reached the matcher: write it as the assignment the loader expects.
 python3 - <<'PYALIGN'
-import json
-raw = json.load(open('dist/full-data/alignment.js', encoding='utf-8'))
-with open('plugin/data/alignment.js', 'w', encoding='utf-8') as out:
+import json, shutil
+# dist/full-data is what pack_plugin.py ships; plugin/data is what a local run
+# reads. Wrap the source, then copy it to both places.
+path = 'dist/full-data/alignment.js'
+raw = json.load(open(path, encoding='utf-8'))
+with open(path, 'w', encoding='utf-8') as out:
     out.write('window.__OTZ_EN = window.__OTZ_EN || {};\n')
     out.write('window.__OTZ_EN.alignmentData = ' + json.dumps(raw, ensure_ascii=False) + ';\n')
+shutil.copyfile(path, 'plugin/data/alignment.js')
 PYALIGN
 
 echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"

@@ -1162,6 +1162,21 @@
     document.head.appendChild(el);
   }
 
+  /**
+   * Build the per-book indexes now rather than on the reader's first click.
+   * Opening a book already shows a spinner; a context menu does not.
+   */
+  WA.warm = function (chunk) {
+    if (!chunk || !chunk.units) return false;
+    try {
+      segmentsOf(chunk);
+      lexiconOf(chunk);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  };
+
   /** Hand the table straight in (tests, and a pack that inlines it). */
   WA.loadLexiconData = function (raw) {
     NS.lexiconData = raw;

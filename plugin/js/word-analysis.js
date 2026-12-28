@@ -50,6 +50,9 @@
   // the answer shown was wrong about as often as it was right. Fewer words get
   // an answer now, and the ones that do are the ones the book supports.
   WA.MIN_ASSOCIATION = 0.3;
+  // Share of a word's occurrences that must carry the rendering before the
+  // book's own statistics are trusted to answer. 0 = no gate (today's build).
+  WA.OWN_MIN_SHARE = 0;
 
   // English function words recur in nearly every passage no matter what the
   // Hebrew word is, so they can never be evidence for a rendering. Content
@@ -688,6 +691,7 @@
       } else {
         c.score = count;
       }
+      if (WA.OWN_MIN_SHARE && count / analysed < WA.OWN_MIN_SHARE) return;
       // Specific to the word (the score) and there nearly every time it is.
       c.rank = Math.sqrt(c.score * (count / analysed)) * (1 - c.distance / 2);
       if (WEAK[text]) c.rank *= 0.6;
@@ -1107,6 +1111,7 @@
     'מתניתין': 'the mishnah', 'דתנן': 'as we learned', 'אמרי': 'they say', 'אמר': 'said',
     'אמרו': 'they said', 'רבא': 'Rava', 'רב': 'Rav', 'אביי': 'Abaye',
   };
+  WA.FUNCTION_GLOSS = FUNCTION_GLOSS;
 
   // ---- the shipped lexicon ------------------------------------------------------
   //
@@ -1744,6 +1749,153 @@
    * Always returns a result object the renderer can draw; `mode` is
    * 'analysed' (a rendering was found) or 'phrase'.
    */
+  // ---- one-to-one assignment over a passage -------------------------------------
+  //
+  // Score every (Hebrew word, English word) pair of the passage, then take one
+  // optimal one-to-one assignment instead of answering each word on its own.
+  // Two Hebrew words can no longer claim the same English word, and one English
+  // phrase can no longer be handed to three of them: those were the two biggest
+  // error classes of every per-word method measured. A word the passage cannot
+  // place stays unanswered and shows the passage, which is what keeps the
+  // answers worth reading.
+  //
+  // Measured by hand on fresh passages, plain assignment, no position window:
+  // Genesis 39/40, Mishnah Bava Kamma 39/40, Siddur Ashkenaz 39/40; Bava Kamma
+  // 69/75 and Tomer Devorah 36/40, so those books keep the older behaviour
+  // until they clear the same bar.
+  var ASSIGN_BOOKS = { 'Genesis': true, 'Mishnah Bava Kamma': true, 'Siddur Ashkenaz': true };
+  WA.ASSIGN_MIN_MARGIN = 0.3;
+  WA.ASSIGN_NULL_T = -2.2;
+  WA.ASSIGN_WINDOW = 0;      // his 10% preference raised coverage and cost accuracy
+  var ASSIGN_CACHE = Object.create(null);
+  var ASSIGN_STOP = Object.create(null);
+  ('the a an and or of to in on for with by at from as is are was were be been being it its this ' +
+    'that these those he she they we you i his her their our your my him them us me not if but than ' +
+    'then when while which who whom whose what where into over under upon per so even thus hence do ' +
+    'does did have has had himself herself itself themselves shall will would thou thee thy').split(' ')
+    .forEach(function (w) { ASSIGN_STOP[w] = true; });
+
+  function assignmentOn(chunk) {
+    if (!NS.settings || NS.settings.assignment !== true) return false;
+    var name = chunk && (chunk.book || chunk.name);
+    return !!(name && ASSIGN_BOOKS[name]);
+  }
+
+  /** Optimal one-to-one assignment (Hungarian, potentials), rows <= cols. */
+  function hungarian(a) {
+    var n = a.length, m = a[0].length;
+    var INF = 1e9;
+    var u = [], v = [], p = [], way = [];
+    var i, j;
+    for (j = 0; j <= m; j++) { v.push(0); p.push(0); way.push(0); }
+    for (i = 0; i <= n; i++) u.push(0);
+    for (i = 1; i <= n; i++) {
+      p[0] = i;
+      var j0 = 0;
+      var minv = [], used = [];
+      for (j = 0; j <= m; j++) { minv.push(INF); used.push(false); }
+      do {
+        used[j0] = true;
+        var i0 = p[j0], delta = INF, j1 = 0;
+        for (j = 1; j <= m; j++) {
+          if (used[j]) continue;
+          var cur = a[i0 - 1][j - 1] - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (j = 0; j <= m; j++) {
+          if (used[j]) { u[p[j]] += delta; v[j] -= delta; }
+          else minv[j] -= delta;
+        }
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do {
+        var jb = way[j0];
+        p[j0] = p[jb];
+        j0 = jb;
+      } while (j0);
+    }
+    var out = [];
+    for (j = 1; j <= m; j++) if (p[j]) out.push([p[j] - 1, j - 1]);
+    return out;
+  }
+
+  /**
+   * The passage's assignment: Hebrew token -> { text, score, margin }.
+   * Only pairs the passage supports survive: a pair must clear the score floor
+   * and beat the same word's next-best English word by the margin. Everything
+   * else is left out, so a partly matched passage still answers the words it
+   * can and leaves the rest to the passage view.
+   */
+  function assignmentFor(chunk, lineObj) {
+    var key = lineObj.hebrew + '\u0000' + (lineObj.literal || lineObj.english || '');
+    if (ASSIGN_CACHE[key]) return ASSIGN_CACHE[key];
+    var out = Object.create(null);
+    var he = NS.hebrewTokens(lineObj.hebrew);
+    // The passage's English pool leaves out the grammar words: they belong to
+    // the particle table, and letting them in lets a content word take "of" or
+    // "the" as its answer.
+    var en = englishTokens(lineObj.literal || lineObj.english || '').filter(function (w) {
+      return !ASSIGN_STOP[w];
+    });
+    ASSIGN_CACHE[key] = out;
+    if (!he.length || !en.length || he.length > 40 || en.length > 60) return out;
+    var n = he.length, m = en.length;
+    var S = [], i, j;
+    for (i = 0; i < n; i++) {
+      var entries = alignmentEntries(he[i]) || [];
+      var probs = Object.create(null);
+      for (var e = 0; e < entries.length; e++) probs[entries[e].form] = entries[e].p;
+      var lex = lexiconEntries(he[i]) || [];
+      var forms = Object.create(null);
+      for (var l = 0; l < lex.length; l++) forms[lex[l].form] = true;
+      var senses = dictionarySenses(he[i]) || [];
+      var sensesSet = Object.create(null);
+      for (var d = 0; d < senses.length; d++) {
+        String(senses[d]).toLowerCase().split(/[,;\/]/).forEach(function (part) {
+          part.replace(/[^a-z' -]/g, '').trim().split(/\s+/).forEach(function (w) { if (w) sensesSet[w] = true; });
+        });
+      }
+      var row = [];
+      for (j = 0; j < m; j++) {
+        var w = en[j];
+        var s = -6;
+        if (probs[w] != null) s = Math.log(probs[w] + 1e-6);
+        if (forms[w]) s = Math.max(s, -1.0) + 0.6;
+        if (sensesSet[w]) s = Math.max(s, -1.5) + 0.4;
+        var pos = Math.abs((i / Math.max(1, n - 1)) - (j / Math.max(1, m - 1)));
+        s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.4 * pos;
+        row.push(s);
+      }
+      S.push(row);
+    }
+    var transpose = n > m;
+    var A = S;
+    if (transpose) {
+      A = [];
+      for (j = 0; j < m; j++) {
+        var col = [];
+        for (i = 0; i < n; i++) col.push(S[i][j]);
+        A.push(col);
+      }
+    }
+    var cost = A.map(function (r) { return r.map(function (x) { return -x; }); });
+    var pairs = hungarian(cost);
+    for (var k = 0; k < pairs.length; k++) {
+      var ii = transpose ? pairs[k][1] : pairs[k][0];
+      var jj = transpose ? pairs[k][0] : pairs[k][1];
+      var score = S[ii][jj];
+      if (score < WA.ASSIGN_NULL_T) continue;
+      var alt = -99;
+      for (var c = 0; c < m; c++) if (c !== jj && S[ii][c] > alt) alt = S[ii][c];
+      var margin = score - alt;
+      if (margin < WA.ASSIGN_MIN_MARGIN) continue;
+      if (!out[he[ii]]) out[he[ii]] = { text: en[jj], score: score, margin: margin };
+    }
+    return out;
+  }
+  WA.assignmentFor = assignmentFor;
+
   WA.analyse = function (book, chunk, wordInfo, opts) {
     opts = opts || {};
     var result = {
@@ -1774,6 +1926,22 @@
         if (wider.length > exact.length) exact = wider;
       }
       var pass = renderingsFor(chunk, exact, opts);
+      // His method: the passage is matched as a whole, one English word to one
+      // Hebrew word. A word the passage places comes from there and from
+      // nowhere else, so the rest of the ladder never overrules it.
+      if (pass.line.length && assignmentOn(chunk)) {
+        var assigned = assignmentFor(chunk, pass.line[0]);
+        var mine = assigned[wordInfo.word];
+        if (mine) {
+          result.primary = { text: mine.text, label: mine.text, count: 1, words: mine.text.split(' ').length, assigned: true };
+          result.listing = [result.primary];
+          result.analysed = pass.line.slice(0, 1);
+          result.occurrences = pass.occurrences;
+          result.totalOccurrences = pass.occurrences.length;
+          result.mode = 'analysed';
+          return result;
+        }
+      }
       if (!pass.listing.length) {
         pass = renderingsFor(chunk, WA.findOccurrences(chunk, wordInfo.word, true), opts);
         result.affixes = true;
@@ -1889,8 +2057,10 @@
         }
       }
       // Last resort: the library's own rendering table. It answers only with a
-      // word this line actually uses, which is what keeps it honest.
-      if (!result.primary && pass.line.length) {
+      // word this line actually uses, which is what keeps it honest. Gated like
+      // every other lexicon path, so that a caller asking one source at a time
+      // (the agreement test) gets that source alone.
+      if (!result.primary && WA.USE_LEXICON && pass.line.length) {
         var entries = lexiconEntries(wordInfo.word);
         if (entries) {
           var lineEnglish3 = pass.line[0].literal || pass.line[0].english || '';

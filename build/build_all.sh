@@ -101,7 +101,16 @@ echo "==> [3b/6] statistical alignment table (experimental switch, off by defaul
 # one did. It answers words no dictionary lists, and about four in five of its
 # answers are right, which is why it ships behind a switch that starts off.
 python3 build/make_alignment.py dist/full-data dist/full-data/alignment.js --segments 400000 --iters 3
-cp dist/full-data/alignment.js plugin/data/alignment.js
+# The table is JSON. The plugin reads a pack's data files by injecting them as
+# scripts, and a bare JSON file throws a syntax error there, so it never
+# reached the matcher: write it as the assignment the loader expects.
+python3 - <<'PYALIGN'
+import json
+raw = json.load(open('dist/full-data/alignment.js', encoding='utf-8'))
+with open('plugin/data/alignment.js', 'w', encoding='utf-8') as out:
+    out.write('window.__OTZ_EN = window.__OTZ_EN || {};\n')
+    out.write('window.__OTZ_EN.alignmentData = ' + json.dumps(raw, ensure_ascii=False) + ';\n')
+PYALIGN
 
 echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"
 python3 build/make_otzenpack.py --pack-dir dist/extended-pack \

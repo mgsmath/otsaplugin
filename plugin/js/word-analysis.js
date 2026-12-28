@@ -1117,6 +1117,11 @@
   // actually uses, so a wrong-but-common rendering cannot slip in.
   var LEXICON = null;
   var lexiconState = 'idle';
+  // The reader's own line is the strongest evidence there is: a rendering it
+  // does not carry is another sense of the word. Only an experiment turns this
+  // off, to measure what the table would do on its own.
+  WA.LEXICON_GATE = true;
+  WA.LEXICON_MIN_CONFIDENCE = 0.35;
 
   function parseLexicon() {
     var raw = NS.lexiconData;
@@ -1217,6 +1222,15 @@
       for (var r = 0; r < row.length; r++) {
         // One or two passages cannot support a claim about this word.
         if (row[r].n >= 4) byFamily[row[r].word] = row[r].p;
+      }
+      // A word this book barely uses still has a meaning the library knows.
+      var known = lexiconEntries(tokens[t]);
+      if (known) {
+        for (var g = 0; g < known.length; g++) {
+          if (known[g].p < WA.DP_MIN_P) continue;
+          var fam = family(known[g].form);
+          if (byFamily[fam] === undefined) byFamily[fam] = known[g].p;
+        }
       }
       candidates.push(byFamily);
     }
@@ -1668,7 +1682,9 @@
           var lineEnglish3 = pass.line[0].literal || pass.line[0].english || '';
           var lineWords3 = ' ' + englishTokens(lineEnglish3).join(' ') + ' ';
           for (var le = 0; le < entries.length; le++) {
-            if (lineWords3.indexOf(' ' + entries[le].form + ' ') >= 0) {
+            if (WA.LEXICON_GATE && lineWords3.indexOf(' ' + entries[le].form + ' ') < 0) continue;
+            if (entries[le].p < WA.LEXICON_MIN_CONFIDENCE) continue;
+            {
               result.primary = { text: entries[le].form, label: entries[le].form, count: 0, words: entries[le].form.split(' ').length, fromLexicon: true };
               result.listing = [result.primary];
               result.analysed = pass.line.slice(0, 1);

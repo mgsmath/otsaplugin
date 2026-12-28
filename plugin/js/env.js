@@ -159,6 +159,7 @@
     numbers: true,
     dictionary: true, // consult the shipped Jastrow/Hebrew dictionary for words the library never rendered; off = today's speed
     alignment: false, // experimental: the statistical alignment table, four in five of its answers right
+    assignment: true, // match a whole passage one-to-one before answering a word (books measured at 95%+ only)
     density: 'comfortable', // 'compact' | 'comfortable'
     fontScale: 1,
     librarySources: null, // { builtinDisabled, imports }; null until configured

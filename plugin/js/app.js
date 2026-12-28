@@ -1308,6 +1308,14 @@
       NS.settings.dictionary = ev.target.checked;
       NS.saveSettings();
     });
+    on('opt-answers', 'change', function (ev) {
+      NS.settings.answers = ev.target.checked;
+      NS.saveSettings();
+      // The two modes pair a passage differently, so no answer cached under the
+      // old one may survive the switch.
+      if (NS.WordAnalysis && NS.WordAnalysis.clearCaches) NS.WordAnalysis.clearCaches();
+      repaintActive();
+    });
     on('opt-assignment', 'change', function (ev) {
       NS.settings.assignment = ev.target.checked;
       NS.saveSettings();
@@ -1405,6 +1413,7 @@
     setChecked('opt-numbers', NS.settings.numbers);
     setChecked('opt-dictionary', NS.settings.dictionary !== false);
     setChecked('opt-assignment', NS.settings.assignment !== false);
+    setChecked('opt-answers', NS.settings.answers === true);
     setChecked('opt-alignment', NS.settings.alignment === true);
     setChecked('opt-split-default', NS.settings.splitNewPages);
     setValue('opt-order', NS.settings.order);

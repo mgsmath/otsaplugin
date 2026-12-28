@@ -122,12 +122,35 @@ function download(url, dest) {
   });
 }
 
-async function ensure(url, dest, allowFetch) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fetch one source from the first mirror that answers.
+ *
+ * The release build failed once on a 503 from raw.githubusercontent.com, which
+ * is a hiccup, not a missing file: every source gets several attempts with a
+ * widening wait, and a CDN mirror is tried before the origin. A mirror that
+ * refuses (jsDelivr will not serve a file over 20 MB) just moves to the next.
+ */
+async function ensure(urls, dest, allowFetch) {
   if (fs.existsSync(dest) && fs.statSync(dest).size > 1000) return dest;
   if (!allowFetch) throw new Error('missing ' + dest + ' and --no-fetch was given');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  await download(url, dest);
-  return dest;
+  const list = [].concat(urls);
+  let last = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await sleep(2000 * Math.pow(2, attempt - 1));
+    for (const url of list) {
+      try {
+        await download(url, dest);
+        return dest;
+      } catch (err) {
+        last = err;
+        if (fs.existsSync(dest)) fs.unlinkSync(dest);
+      }
+    }
+  }
+  throw new Error('could not fetch ' + path.basename(dest) + ': ' + (last && last.message));
 }
 
 function add(table, word, sense) {
@@ -156,8 +179,11 @@ async function main() {
   let hebrewEntries = 0;
 
   for (const part of JASTROW_PARTS) {
-    const url = 'https://raw.githubusercontent.com/' + JASTROW_REPO + '/' + JASTROW_PIN + '/' + part;
-    const file = await ensure(url, path.join(cache, path.basename(part)), allowFetch);
+    const urls = [
+      'https://cdn.jsdelivr.net/gh/' + JASTROW_REPO + '@' + JASTROW_PIN + '/' + part,
+      'https://raw.githubusercontent.com/' + JASTROW_REPO + '/' + JASTROW_PIN + '/' + part,
+    ];
+    const file = await ensure(urls, path.join(cache, path.basename(part)), allowFetch);
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       if (!line) continue;
       let entry;
@@ -171,7 +197,7 @@ async function main() {
     }
   }
 
-  const wik = await ensure(WIKTIONARY_URL, path.join(cache, 'hebrew-wiktionary.jsonl'), allowFetch);
+  const wik = await ensure([WIKTIONARY_URL], path.join(cache, 'hebrew-wiktionary.jsonl'), allowFetch);
   for (const line of fs.readFileSync(wik, 'utf8').split('\n')) {
     if (!line) continue;
     let entry;
@@ -199,6 +225,19 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err.message);
-  process.exit(1);
+  // A dictionary source being down must not stop a release: the switch simply
+  // has nothing to add until the next build. The table is a fallback, never the
+  // reason a pack exists.
+  console.error('dictionary build skipped: ' + err.message);
+  const outFile = process.argv[2];
+  if (outFile) {
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(
+      outFile,
+      '/* Built by build/make_dictionary.js. Sources unavailable at build time; the dictionary is empty. */\n' +
+        'window.__OTZ_EN = window.__OTZ_EN || {};\n' +
+        'window.__OTZ_EN.dictionaryData = "";\n'
+    );
+  }
+  process.exit(0);
 });

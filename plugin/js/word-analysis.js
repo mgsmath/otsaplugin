@@ -1480,6 +1480,132 @@
     document.head.appendChild(el);
   }
 
+  // ---- Tanach morphology and Strong's lexicon -----------------------------------
+  //
+  // Built by build/make_morph.py from the Open Scriptures Hebrew Bible and
+  // Strong's (both public domain). morphData ties a form the pack has never seen
+  // to the lemma it belongs to (surface = H<strongs>:<pos>); strongData gives
+  // that lemma's glosses. Tanach only: no other book has tags, and the plugin
+  // simply finds nothing there.
+  var MORPH = null;
+  var STRONG = null;
+  var morphState = 'idle';
+  var strongState = 'idle';
+
+  function parseMorph() {
+    var raw = NS.morphData || (window.__OTZ_EN && window.__OTZ_EN.morphData);
+    if (!raw) return null;
+    var map = Object.create(null);
+    String(raw).split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      var tail = line.slice(eq + 1);
+      var colon = tail.indexOf(':');
+      map[line.slice(0, eq)] = {
+        lemma: colon > 0 ? tail.slice(0, colon) : tail,
+        pos: colon > 0 ? tail.slice(colon + 1) : '',
+      };
+    });
+    return Object.keys(map).length ? map : null;
+  }
+
+  function parseStrong() {
+    var raw = NS.strongData || (window.__OTZ_EN && window.__OTZ_EN.strongData);
+    if (!raw) return null;
+    var map = Object.create(null);
+    String(raw).split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      map[line.slice(0, eq)] = line.slice(eq + 1).split('|');
+    });
+    return Object.keys(map).length ? map : null;
+  }
+
+  function ensureMorph() {
+    if (morphState !== 'idle') return;
+    morphState = 'loading';
+    if (typeof document === 'undefined' || !document.createElement) {
+      morphState = 'absent';
+      return;
+    }
+    var el = document.createElement('script');
+    el.src = 'data/morph.js';
+    el.async = false;
+    el.onload = function () {
+      MORPH = parseMorph();
+      STRONG = parseStrong();
+      morphState = MORPH ? 'ready' : 'absent';
+      strongState = STRONG ? 'ready' : 'absent';
+    };
+    el.onerror = function () {
+      morphState = 'absent';
+      strongState = 'absent';
+    };
+    document.head.appendChild(el);
+  }
+
+  /** Hand the tables straight in (tests, and a pack that inlines them). */
+  WA.loadMorphData = function (raw, strongRaw) {
+    NS.morphData = raw;
+    NS.strongData = strongRaw === undefined ? NS.strongData : strongRaw;
+    MORPH = parseMorph();
+    STRONG = parseStrong();
+    morphState = MORPH ? 'ready' : 'absent';
+    strongState = STRONG ? 'ready' : 'absent';
+    return !!MORPH;
+  };
+
+  // The tags are the Hebrew Bible's: they say nothing about a commentary, a
+  // mishnah or a piyyut, where the same letters are another language. The rung
+  // answers only inside these books.
+  var TANACH = Object.create(null);
+  ('Genesis Exodus Leviticus Numbers Deuteronomy Joshua Judges I Samuel II Samuel ' +
+   'I Kings II Kings Isaiah Jeremiah Ezekiel Hosea Joel Amos Obadiah Jonah Micah ' +
+   'Nahum Habakkuk Zephaniah Haggai Zechariah Malachi Psalms Proverbs Job ' +
+   'Song of Songs Ruth Lamentations Ecclesiastes Esther Daniel Ezra Nehemiah ' +
+   'I Chronicles II Chronicles').split(' ')
+    .reduce(function (acc, word) { acc.push(word); return acc; }, []);
+  (function () {
+    var names = ['Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy', 'Joshua',
+      'Judges', 'I Samuel', 'II Samuel', 'I Kings', 'II Kings', 'Isaiah', 'Jeremiah',
+      'Ezekiel', 'Hosea', 'Joel', 'Amos', 'Obadiah', 'Jonah', 'Micah', 'Nahum',
+      'Habakkuk', 'Zephaniah', 'Haggai', 'Zechariah', 'Malachi', 'Psalms', 'Proverbs',
+      'Job', 'Song of Songs', 'Ruth', 'Lamentations', 'Ecclesiastes', 'Esther',
+      'Daniel', 'Ezra', 'Nehemiah', 'I Chronicles', 'II Chronicles'];
+    for (var i = 0; i < names.length; i++) TANACH[names[i].toLowerCase()] = true;
+  })();
+
+  function tanachBook(chunk) {
+    var title = chunk && chunk.book;
+    if (!title || typeof title !== 'string') return false;
+    return !!TANACH[title.toLowerCase().trim()];
+  }
+
+  function morphOn() {
+    return !NS.settings || NS.settings.morph !== false;
+  }
+
+  function morphEntry(token) {
+    if (!MORPH) {
+      ensureMorph();
+      return null;
+    }
+    return MORPH[token] || null;
+  }
+
+  /** The glosses Strong's gives the lemma this word belongs to. */
+  function lemmaGlosses(token) {
+    var entry = morphEntry(token);
+    if (!entry || !entry.lemma) return null;
+    if (!STRONG) {
+      ensureMorph();
+      return null;
+    }
+    return STRONG[entry.lemma] || null;
+  }
+
   /** Hand the table straight in (tests, and a pack that inlines it). */
   WA.loadDictionaryData = function (raw) {
     NS.dictionaryData = raw;
@@ -2008,6 +2134,28 @@
     if (/est$/.test(w) && w.length > 4) return w.slice(0, -3);
     if (/er$/.test(w) && w.length > 3) return w.slice(0, -2);
     return w;
+  }
+
+  /**
+   * Does the line's English use this rendering? Compared by word family, not by
+   * exact string: the tables record the lemma's usual form ("damages", "pay")
+   * and a line writes an inflected one ("damage", "paid"). A multi-word
+   * rendering must still appear whole.
+   */
+  function lineCarries(lineText, form) {
+    var toks = englishTokens(lineText);
+    if (!toks.length) return true;
+    var want = String(form || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!want.length) return false;
+    if (want.length > 1) {
+      return (' ' + toks.join(' ') + ' ').indexOf(' ' + want.join(' ') + ' ') >= 0;
+    }
+    var fam = family(want[0]);
+    var flat = comparativeStem(want[0]);
+    for (var i = 0; i < toks.length; i++) {
+      if (family(toks[i]) === fam || comparativeStem(toks[i]) === flat) return true;
+    }
+    return false;
   }
 
   function association(chunk, token, word) {
@@ -3574,6 +3722,29 @@
           }
         }
       }
+      // Tanach morphology answers before the alignment table: a form the pack
+      // has never seen is still tied to the lemma it belongs to, and Strong's
+      // glosses that lemma. Same rule as the dictionary - only a gloss the
+      // line in front of the reader actually uses.
+      if (!result.primary && morphOn() && pass.line.length && !glossFor(wordInfo.word) &&
+          tanachBook(chunk)) {
+        var lemmaText = pass.line[0].literal || pass.line[0].english || '';
+        var lemmaSenses = lemmaGlosses(wordInfo.word);
+        if (lemmaSenses) {
+          for (var lg = 0; lg < lemmaSenses.length; lg++) {
+            var lemmaGloss = String(lemmaSenses[lg]).trim();
+            if (!lemmaGloss) continue;
+            if (!lineCarries(lemmaText, lemmaGloss)) continue;
+            // The same rule as every other rung: a content word is not rendered
+            // by a bare function word, however often the line uses one.
+            if (functionWordMismatch(wordInfo.word, { text: lemmaGloss })) continue;
+            result.primary = { text: lemmaGloss, label: lemmaGloss, count: 0, words: lemmaGloss.split(' ').length, fromLemma: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
       // The experimental alignment table answers last of all: it is the least
       // sure of the sources, so it never overrules one of them.
       if (!result.primary && alignmentOn() && pass.line.length) {
@@ -3609,7 +3780,7 @@
           }
         }
       }
-      if (result.primary && !result.selectedCandidate &&
+      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma &&
           assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
         result.primary = null;
       }
@@ -3879,4 +4050,6 @@
   };
   // The rendering table is small and shared; fetch it once, in the background.
   ensureLexicon();
+  // The Tanach tags are fetched with it, so the first click already has them.
+  ensureMorph();
 })();

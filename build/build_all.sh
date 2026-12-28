@@ -101,7 +101,7 @@ echo "==> [3b/6] statistical alignment table (experimental switch, off by defaul
 # one did. It answers words no dictionary lists, and about four in five of its
 # answers are right, which is why it ships behind a switch that starts off.
 python3 build/make_alignment.py dist/full-data dist/full-data/alignment.js --segments 400000 --iters 3
-python3 build/make_alignment.py plugin/data plugin/data/alignment.js --segments 400000 --iters 3
+cp dist/full-data/alignment.js plugin/data/alignment.js
 
 echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"
 python3 build/make_otzenpack.py --pack-dir dist/extended-pack \

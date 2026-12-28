@@ -1763,7 +1763,11 @@
   // Genesis 39/40, Mishnah Bava Kamma 39/40, Siddur Ashkenaz 39/40; Bava Kamma
   // 69/75 and Tomer Devorah 36/40, so those books keep the older behaviour
   // until they clear the same bar.
-  var ASSIGN_BOOKS = { 'Genesis': true, 'Mishnah Bava Kamma': true, 'Siddur Ashkenaz': true };
+  // On for every book: he asked for the method everywhere rather than only where
+  // it has been checked word by word. Hand-checked so far: Genesis, Mishnah Bava
+  // Kamma and Siddur Ashkenaz at 97-100%, Bava Kamma and Tomer Devorah at 90-93%.
+  // The settings switch turns it off everywhere.
+
   WA.ASSIGN_MIN_MARGIN = 0.3;
   WA.ASSIGN_NULL_T = -2.2;
   WA.ASSIGN_WINDOW = 0;      // his 10% preference raised coverage and cost accuracy
@@ -1775,10 +1779,8 @@
     'does did have has had himself herself itself themselves shall will would thou thee thy').split(' ')
     .forEach(function (w) { ASSIGN_STOP[w] = true; });
 
-  function assignmentOn(chunk) {
-    if (!NS.settings || NS.settings.assignment !== true) return false;
-    var name = chunk && (chunk.book || chunk.name);
-    return !!(name && ASSIGN_BOOKS[name]);
+  function assignmentOn() {
+    return !!(NS.settings && NS.settings.assignment !== false);
   }
 
   /** Optimal one-to-one assignment (Hungarian, potentials), rows <= cols. */

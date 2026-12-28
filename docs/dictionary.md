@@ -34,3 +34,10 @@ On is the default.
 Both sources are fetched during the release build. If a source host is down the
 build retries, then writes an empty table and finishes: a dictionary source
 being unreachable must never block a release.
+
+## Why it is last
+
+A rendering the reader cannot see on their own page is not an answer. The
+dictionary is consulted only after the book and the lexicon have both failed,
+and a sense is used only when the line carries it, so switching it on cannot
+replace an answer the book already gives.

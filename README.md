@@ -49,6 +49,13 @@ Imported libraries can be reordered and always appear above built-in sections.
   Clicking it opens the word page with the passages that show it.
   - If the word as written gives no answer, the search is repeated allowing for
     common prefixes and suffixes.
+  - If that fails too, the word is looked up in the dictionary the pack ships:
+    Jastrow's dictionary of the Targumim, Talmud and Midrash for the Aramaic,
+    and a Hebrew-English list for the rest. A dictionary sense is used only when
+    the line in front of you carries that English word, so it answers more words
+    without inventing a rendering. **Use the dictionary for words the library
+    never translated** in Settings turns it off again for the fastest clicking;
+    it is on by default. See the dictionary note.
   - If that fails too, the button reads **Open passage translation**.
   - While the text is still loading it reads **Translating "…"** and is
     relabelled when the answer is ready. Otzaria builds a menu when it opens,

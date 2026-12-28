@@ -95,6 +95,14 @@ echo "==> [3a/6] bilingual dictionary (Jastrow + Hebrew, for words the library n
 node build/make_dictionary.js plugin/data/dictionary.js
 node build/make_dictionary.js dist/full-data/dictionary.js
 
+echo "==> [3b/6] statistical alignment table (experimental switch, off by default)"
+# IBM Model 1 with EM over the library's own parallel segments: every Hebrew word
+# of a line may explain any English word of it, and the probabilities settle which
+# one did. It answers words no dictionary lists, and about four in five of its
+# answers are right, which is why it ships behind a switch that starts off.
+python3 build/make_alignment.py dist/full-data dist/full-data/alignment.js --segments 400000 --iters 3
+python3 build/make_alignment.py plugin/data plugin/data/alignment.js --segments 400000 --iters 3
+
 echo "==> [3b/6] create range-readable .otzenpack for works not bundled with Lite"
 python3 build/make_otzenpack.py --pack-dir dist/extended-pack \
   --exclude-manifest dist/pack/manifest.json --out dist/otsaplugin-extended.otzenpack

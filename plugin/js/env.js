@@ -158,6 +158,7 @@
     order: 'hebrew-first', // side-by-side order: 'hebrew-first' (Hebrew left) | 'english-first'
     numbers: true,
     dictionary: true, // consult the shipped Jastrow/Hebrew dictionary for words the library never rendered; off = today's speed
+    alignment: false, // experimental: the statistical alignment table, four in five of its answers right
     density: 'comfortable', // 'compact' | 'comfortable'
     fontScale: 1,
     librarySources: null, // { builtinDisabled, imports }; null until configured

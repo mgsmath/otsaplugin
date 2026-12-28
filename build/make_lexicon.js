@@ -24,7 +24,7 @@ const STOP = new Set(('the a an and or of to in on for with by at from as is are
   'so even thus hence do does did have has had himself herself itself themselves shall will ' +
   'would thou thee thy').split(' '));
 function hebrewTokens(t){const s=String(t||'').replace(NQ,'').replace(/\{[^}]*\}/g,' ').replace(/<[^>]*>/g,' ').replace(/[\u05be\u2010-\u2015]/g,' ').replace(/[0-9]/g,'').replace(/[,.:;!?()[\]{}"']/g,' ');return s.split(/\s+/).filter(x=>x&&HEB.test(x));}
-function englishTokens(t){const s=String(t||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[0-9]+/g,' ');return (s.match(/[a-z]+(?:'[a-z]+)*/g)||[]).filter(w=>w.length>1);}
+function englishTokens(t){const s=String(t||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[0-9]+/g,' ');return (s.match(/[a-z]+(?:'[a-z]+)*/g)||[]).filter(w=>!STOP.has(w)&&w.length>1);}
 function family(w){if(w.length<=3)return w;let t=w.endsWith("'s")?w.slice(0,-2):w;if(t.length>4&&t.endsWith('ies'))t=t.slice(0,-3)+'y';else if(t.length>4&&/(ches|shes|sses|xes)$/.test(t))t=t.slice(0,-2);else if(t.length>3&&/[^su]s$/.test(t))t=t.slice(0,-1);if(t.length>5&&t.endsWith('ing'))t=t.slice(0,-3).replace(/([^aeiouls])\1$/,'$1');else if(t.length>4&&t.endsWith('ed'))t=t.slice(0,-2).replace(/([^aeiouls])\1$/,'$1');if(t.length>3&&t.endsWith('e'))t=t.slice(0,-1);return t;}
 // Editions that mark the literal translation (Koren / Steinsaltz set it in
 // bold) hand over a target far closer to the Hebrew than the whole segment,
@@ -91,18 +91,68 @@ for(const f of files){
 }
 prune(6);
 
+// ---- morphology -----------------------------------------------------------------
+//
+// A word the table does not list is usually a listed word wearing a prefix or a
+// suffix. Rather than inventing forms, every token is folded onto the stem it
+// actually shares with a word the library uses: a strip is accepted only when
+// what is left is at least three letters and appears in the library on its own.
+const PREFIXES = ['וה','וב','ול','ומ','וש','כש','מה','ו','ה','ב','כ','ל','מ','ש','ד','ק'];
+const SUFFIXES = ['יהם','יהן','יכם','יכן','ינו','אני','ים','ות','יו','יה','יך','כם','כן','ין','י','ך','ם','ן','ה','ת','א',''];
+
+// Only a suffix folds a word onto its stem: a prefix adds a word of its own
+// ("and", "in", "that"), so pooling a prefixed form's votes into the bare stem
+// would teach the stem the prefix's meaning.
+function stemOf(token, totals) {
+  if (token.length < 4) return token;
+  let best = token;
+  let bestCount = totals[token] || 0;
+  for (const suf of SUFFIXES) {
+    if (!suf || !token.endsWith(suf)) continue;
+    const stem = token.slice(0, -suf.length);
+    if (stem.length < 3) continue;
+    const count = totals[stem] || 0;
+    if (count > bestCount) {
+      best = stem;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
 const MIN_TOTAL=8, MIN_P=0.3, KEEP=3;
+// Fold every token onto its stem and let the stem carry the votes of all its
+// forms. The table then answers a form it never saw, provided the stem it
+// belongs to is one the library uses.
+const stems=Object.create(null);
+const stemTotals=Object.create(null);
+for(const tok in tokens){
+  const total=totals[tok]||0;
+  if(total<2) continue;
+  const stem=stemOf(tok, totals);
+  const row=stems[stem]||(stems[stem]=Object.create(null));
+  stemTotals[stem]=(stemTotals[stem]||0)+total;
+  const mine=tokens[tok];
+  for(const fam in mine) row[fam]=(row[fam]||0)+mine[fam];
+}
+
 const out=[];
 let kept=0;
-for(const tok in tokens){
-  const total=totals[tok]||1;
-  if(total<MIN_TOTAL) continue;
-  const row=tokens[tok];
-  const entries=Object.keys(row).map(f=>[f,row[f]/total,row[f]]).filter(e=>e[1]>=MIN_P&&e[2]>=5).sort((a,b)=>b[1]-a[1]).slice(0,KEEP);
-  if(!entries.length) continue;
-  kept++;
-  out.push(tok+'='+entries.map(e=>formOf[e[0]]+':'+Math.round(e[1]*100)).join(','));
-}
+const emit=(table, sums, minTotal)=>{
+  for(const key in table){
+    const total=sums[key]||1;
+    if(total<minTotal) continue;
+    const row=table[key];
+    const entries=Object.keys(row).map(f=>[f,row[f]/total,row[f]]).filter(e=>e[1]>=MIN_P&&e[2]>=5).sort((a,b)=>b[1]-a[1]).slice(0,KEEP);
+    if(!entries.length) continue;
+    kept++;
+    out.push(key+'='+entries.map(e=>formOf[e[0]]+':'+Math.round(e[1]*100)).join(','));
+  }
+};
+// The stem row first (every form's votes pooled), then the exact token row, so a
+// word with a sense of its own keeps it.
+emit(stems, stemTotals, MIN_TOTAL);
+emit(tokens, totals, MIN_TOTAL);
 // Function words are the other half of the job: a particle's rendering is
 // grammatical and the same everywhere, so it does not need the reader's line to
 // vouch for it. They are kept apart because they are used differently.

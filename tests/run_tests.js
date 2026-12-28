@@ -901,6 +901,21 @@ async function main() {
     const chunk = { units: [{ a: [1], h, e }] };
     eq(WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'חמה' }, {}), {}).primary.text, 'sun');
   });
+  await test('the library lexicon answers a word this book uses only twice', () => {
+    const WA = viewEnv.NS.WordAnalysis;
+    const h = ['בזאת הברכה אשר ברך', 'על ההר הזה נגלה', 'דבר אחר לגמרי', 'עוד דבר אחד'];
+    const e = ['This is the blessing with which he blessed.', 'On this mountain he appeared.', 'Something else entirely.', 'Another thing at all.'];
+    for (let i = 0; i < 20; i++) { h.push('שאלה אחרת'); e.push('Another question.'); }
+    const chunk = { units: [{ a: [1], h, e }] };
+    const without = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'ברכה' }, {}), { line: h[0] });
+    eq(without.primary, null);
+    eq(WA.loadLexiconData('ברכה=blessing:91\nברך=blessed:88'), true);
+    const withLex = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'ברכה' }, {}), { line: h[0] });
+    eq(withLex.primary.text, 'blessing');
+    const elsewhere = WA.analyse({}, chunk, WA.wordFromPayload({ selectedText: 'ברכה' }, {}), { line: h[2] });
+    eq(elsewhere.primary, null);
+    WA.loadLexiconData('');
+  });
   await test('an unmatched word turns the menu item into a passage-translation button', async () => {
     const e = loadPlugin({
       'reader.getCurrentRef': () => ({ bookId: 'בראשית', ref: 'פרק א, פסוק א', index: 0 }),

@@ -1437,6 +1437,26 @@
   }
   WA.glossFor = glossFor;
 
+  /**
+   * Every grammar word this particle is honestly rendered by: its own gloss
+   * first, then the checked alternatives. The single gloss is not enough - the
+   * line that says "upon" is missed where the gloss is "on", and a particle is
+   * the one class of word whose whole meaning is that short list.
+   */
+  function particleCandidates(word) {
+    var out = [];
+    var own = glossFor(word);
+    if (own) out.push(own);
+    var alts = PARTICLE_ALTS[word];
+    if (alts) {
+      for (var i = 0; i < alts.length; i++) {
+        if (out.indexOf(alts[i]) < 0) out.push(alts[i]);
+      }
+    }
+    return out;
+  }
+  WA.particleCandidates = particleCandidates;
+
   // Other grammar words a particle is honestly rendered by, beside its own
   // gloss above. A particle is never left to take a grammar word merely
   // because it is the nearest one (כי next to "the book" is not "the"): in
@@ -1445,15 +1465,21 @@
   // carries standing alone, which is what stops כי answering "the" on a
   // line where it means "that" while still letting it answer "that".
   var PARTICLE_ALTS = {
-    'כי': ['that', 'for', 'when', 'since'],
+    'כי': ['that', 'for', 'when', 'since', 'because', 'if'],
     'אם': ['whether'],
-    'אשר': ['that', 'who'],
+    'אשר': ['that', 'who', 'which'],
+    'כל': ['all', 'every', 'any', 'each'],
+    'עד': ['until', 'till', 'to'],
+    'עם': ['with', 'together'],
+    'אחרי': ['after', 'behind'],
+    'לפני': ['before'],
+    'תחת': ['under', 'beneath'],
     'ש': ['which', 'who'],
     'מה': ['why'],
     'בין': ['whether'],
     'ביני': ['whether'],
     'אלא': ['but', 'except'],
-    'על': ['upon', 'over'],
+    'על': ['upon', 'over', 'above', 'by', 'against', 'about'],
     'אל': ['not'],
     'מן': ['of'],
     'אין': ['not', 'no'],
@@ -1582,6 +1608,79 @@
     } catch (err) {
       return false;
     }
+  };
+
+  // ---- eflomal alignments -------------------------------------------------
+  // A table learnt by a proper aligner (eflomal, a Bayesian HMM/IBM-4 model)
+  // over the whole pack, one line per Hebrew token: the English words it was
+  // actually aligned to, with the share of its occurrences each took. It is the
+  // only evidence that reaches a word used once or twice: the positional
+  // lexicon calls those "said" and the dictionary does not know the line's
+  // wording, but the aligner ranks the right word in the list.
+  WA.EFLOMAL_MIN_P = 0.30;
+  var EFLOMAL = null;
+  var eflomalState = 'idle';
+
+  function parseEflomal() {
+    var raw = NS.eflomalData || (window.__OTZ_EN && window.__OTZ_EN.eflomalData);
+    if (!raw) return null;
+    var map = Object.create(null);
+    raw.split('\n').forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf('=');
+      if (eq < 1) return;
+      var entries = [];
+      line.slice(eq + 1).split(',').forEach(function (item) {
+        var colon = item.lastIndexOf(':');
+        if (colon < 1) return;
+        entries.push({ form: item.slice(0, colon), p: Number(item.slice(colon + 1)) });
+      });
+      if (entries.length) map[line.slice(0, eq)] = entries;
+    });
+    return map;
+  }
+
+  function ensureEflomal() {
+    if (eflomalState !== 'idle') return;
+    eflomalState = 'loading';
+    if (typeof document === 'undefined' || !document.createElement) {
+      eflomalState = 'absent';
+      return;
+    }
+    var el = document.createElement('script');
+    el.src = 'data/eflomal.js';
+    el.async = false;
+    el.onload = function () {
+      EFLOMAL = parseEflomal();
+      eflomalState = EFLOMAL ? 'ready' : 'absent';
+    };
+    el.onerror = function () {
+      eflomalState = 'absent';
+    };
+    document.head.appendChild(el);
+  }
+
+  // The aligner's answers are the reader's choice: they are guesses, and the
+  // settings switch is what turns them on.
+  function alignerOn() {
+    return !!(NS.settings && NS.settings.aligner === true);
+  }
+
+  function eflomalOn() {
+    return !!(EFLOMAL || NS.eflomalData || (window.__OTZ_EN && window.__OTZ_EN.eflomalData));
+  }
+
+  /** The aligned English words for this token, best first, or null. */
+  function eflomalEntries(token) {
+    if (!EFLOMAL) EFLOMAL = parseEflomal();
+    if (!EFLOMAL) return null;
+    return EFLOMAL[token] || null;
+  }
+  WA.loadEflomalData = function (raw) {
+    NS.eflomalData = raw;
+    EFLOMAL = parseEflomal();
+    eflomalState = EFLOMAL ? 'ready' : 'absent';
+    return !!EFLOMAL;
   };
 
   /** Hand the table straight in (tests, and a pack that inlines it). */
@@ -3984,6 +4083,24 @@
           }
         }
       }
+      // A particle answers with its own gloss or one of the grammar words it
+      // really stands for, and only when this line uses that word. Without
+      // this the single gloss misses the line that says "upon" for על, and the
+      // particle stays blank on a word every reader can see in front of them.
+      if (!result.primary && pass.line.length) {
+        var particleCands = particleCandidates(wordInfo.word);
+        if (particleCands.length) {
+          var lineParticle = pass.line[0].literal || pass.line[0].english || '';
+          for (var pc = 0; pc < particleCands.length; pc++) {
+            if (!lineCarries(lineParticle, particleCands[pc])) continue;
+            if (functionWordMismatch(wordInfo.word, { text: particleCands[pc] })) continue;
+            result.primary = { text: particleCands[pc], label: particleCands[pc], count: 0, words: particleCands[pc].split(' ').length, fromParticle: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
       // The Tanach's structural words come from the hand-checked table above,
       // and only with a rendering this line actually uses - the same rule the
       // Aramaic table and the lexicon obey. The statistics never reach them.
@@ -3995,6 +4112,42 @@
             if (!lineCarries(lineStructural, structuralList[sr])) continue;
             if (functionWordMismatch(wordInfo.word, { text: structuralList[sr] })) continue;
             result.primary = { text: structuralList[sr], label: structuralList[sr], count: 0, words: structuralList[sr].split(' ').length, fromStructural: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
+      // The aligner's table answers what every other source misses, and only
+      // with a word this line already uses - the same rule the lexicon obeys.
+      // It is placed here, after the lexicon and the dictionaries, because it
+      // speaks last: its list is a distribution, not a rendering.
+      if (!result.primary && pass.line.length && eflomalOn() && alignerOn() && !isObjectMarkerToken(wordInfo.word) &&
+          !glossFor(wordInfo.word)) {
+        var eflomalList = eflomalEntries(wordInfo.word);
+        if (eflomalList) {
+          var lineEflomal = englishForLine(result.occurrences, opts.line) ||
+            (pass.line[0].literal || pass.line[0].english || '');
+          // A word of the line that another Hebrew token owns more strongly is
+          // that token's rendering, not this one's: the aligner ranks a line's
+          // words by their own tokens, so the owner is visible in the table.
+          var eflomalClaimed = Object.create(null);
+          var lineTokensEf = NS.hebrewTokens(opts.line || '');
+          for (var lt3 = 0; lt3 < lineTokensEf.length; lt3++) {
+            if (lineTokensEf[lt3] === wordInfo.word) continue;
+            var otherEf = eflomalEntries(lineTokensEf[lt3]);
+            if (otherEf && otherEf.length && otherEf[0].p >= WA.EFLOMAL_MIN_P) {
+              eflomalClaimed[otherEf[0].form] = otherEf[0].p;
+            }
+          }
+          for (var ef = 0; ef < eflomalList.length; ef++) {
+            var efForm = eflomalList[ef].form;
+            if (!efForm || ASSIGN_STOP[efForm]) continue;
+            if (eflomalList[ef].p < WA.EFLOMAL_MIN_P) continue;
+            if (eflomalClaimed[efForm] && eflomalClaimed[efForm] > eflomalList[ef].p) continue;
+            if (!lineCarries(lineEflomal, efForm)) continue;
+            if (functionWordMismatch(wordInfo.word, { text: efForm })) continue;
+            result.primary = { text: efForm, label: efForm, count: 0, words: efForm.split(' ').length, fromEflomal: true, guess: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
             break;
@@ -4122,7 +4275,7 @@
           }
         }
       }
-      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural &&
+      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural && !result.primary.fromEflomal &&
           assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
         result.primary = null;
       }
@@ -4333,7 +4486,13 @@
     if (primary && result.mode === 'analysed') {
       var answer = el('div', 'word-answer');
       answer.appendChild(el('div', 'word-answer-label', NS.t('תרגום המילה באנגלית')));
-      answer.appendChild(el('div', 'word-candidate', primary.label || primary.text));
+      var candidateEl = el('div', 'word-candidate', primary.label || primary.text);
+      // A guess is labelled as one: the aligner's answers are the reader's
+      // switch, and a marked guess is worth more than an unmarked one.
+      if (primary.guess) {
+        candidateEl.appendChild(el('span', 'guess-mark', ' · guess'));
+      }
+      answer.appendChild(candidateEl);
       var countLine = el('div', 'word-candidate-count');
       countLine.appendChild(
         document.createTextNode(
@@ -4432,6 +4591,7 @@
   };
   // The rendering table is small and shared; fetch it once, in the background.
   ensureLexicon();
+  ensureEflomal();
   // The Tanach tags are fetched with it, so the first click already has them.
   ensureMorph();
 })();

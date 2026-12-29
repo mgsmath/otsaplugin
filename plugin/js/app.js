@@ -1325,6 +1325,12 @@
       NS.settings.alignment = ev.target.checked;
       NS.saveSettings();
     });
+    on('opt-aligner', 'change', function (ev) {
+      NS.settings.aligner = ev.target.checked;
+      NS.saveSettings();
+      if (NS.WordAnalysis && NS.WordAnalysis.clearCaches) NS.WordAnalysis.clearCaches();
+      repaintActive();
+    });
     on('opt-order', 'change', function (ev) {
       NS.settings.order = ev.target.value;
       NS.saveSettings();
@@ -1415,6 +1421,7 @@
     setChecked('opt-assignment', NS.settings.assignment !== false);
     setChecked('opt-answers', NS.settings.answers === true);
     setChecked('opt-alignment', NS.settings.alignment === true);
+    setChecked('opt-aligner', NS.settings.aligner === true);
     setChecked('opt-split-default', NS.settings.splitNewPages);
     setValue('opt-order', NS.settings.order);
     var root = document.documentElement;

@@ -34,6 +34,7 @@
   WA.FUNCTION_MISMATCH = true;
   WA.DEFINITE_VERB_GATE = true;
   WA.SYNONYMS = true;
+  WA.ISLAND = true;
   WA.ELIMINATION = true;
   WA.ELIM_MIN_P = 0.5;
   WA.ELIM_USE_DICT = false;
@@ -898,6 +899,52 @@
    * relation list) and on position (how near it sits to where this Hebrew word
    * sits in its line); one hit above the bar, or nothing.
    */
+  /**
+   * A blank word between translated neighbours: the English that is surrounded
+   * by the words those neighbours already took, and that this word is known to
+   * render with at nearly its best rank. The reader can see the word in the
+   * line, between the words around it, which is the evidence a blank lacks.
+   */
+  function islandAnswer(word, hebrewLine, englishLine, chunk) {
+    if (!word || !hebrewLine || !englishLine) return null;
+    var he = NS.hebrewTokens(hebrewLine);
+    var en = englishTokens(englishLine);
+    if (!he.length || !en.length) return null;
+    var h = -1;
+    for (var i = 0; i < he.length; i++) { if (he[i] === word) { h = i; break; } }
+    if (h < 0) return null;
+    var assigned = assignmentFor(null, { hebrew: hebrewLine, english: englishLine }) || {};
+    var leftPos = -1;
+    var rightPos = en.length;
+    for (var k = Math.max(0, h - 2); k <= Math.min(he.length - 1, h + 2); k++) {
+      if (k === h) continue;
+      var a = assigned[he[k]];
+      if (!a || a.pos == null) continue;
+      if (k < h && a.pos > leftPos) leftPos = a.pos;
+      if (k > h && a.pos < rightPos) rightPos = a.pos;
+    }
+    var claimed = {};
+    for (var t in assigned) { if (assigned[t] && assigned[t].pos != null) claimed[assigned[t].pos] = true; }
+    var mine = alignmentEntries(word) || [];
+    var rank = {};
+    for (var m = 0; m < mine.length; m++) {
+      if (mine[m].p < WA.ELIM_MIN_P) continue;
+      var f = String(mine[m].form).toLowerCase();
+      if (rank[f] === undefined) rank[f] = m;
+    }
+    var best = null;
+    for (var j = leftPos + 1; j < rightPos && j < en.length; j++) {
+      if (claimed[j]) continue;
+      var w = en[j].toLowerCase();
+      var r = rank[w];
+      if (r === undefined) r = rank[family(w)];
+      if (r === undefined || r > 1) continue;
+      if (!best || r < best.r) best = { r: r, text: en[j] };
+    }
+    if (!best) return null;
+    return { text: best.text, label: best.text, count: 1, words: 1, fromIsland: true };
+  }
+
   function eliminationAnswer(word, hebrewLine, englishLine, chunk) {
     if (!word || !hebrewLine || !englishLine) return null;
     var hebTokens = NS.hebrewTokens(hebrewLine);
@@ -3979,6 +4026,18 @@
         result.listing = [filledByElim];
         result.mode = 'analysed';
         result.reason = 'eliminated';
+        return result;
+      }
+    }
+    // The word the line leaves unclaimed between its translated neighbours.
+    if (!result.primary && WA.ISLAND && opts.line) {
+      var lineEng3 = englishForLine(result.occurrences, opts.line);
+      var isl = islandAnswer(wordInfo.word, opts.line, lineEng3, chunk);
+      if (isl) {
+        result.primary = isl;
+        result.listing = [isl];
+        result.mode = 'analysed';
+        result.reason = 'island';
         return result;
       }
     }

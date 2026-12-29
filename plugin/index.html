@@ -49,18 +49,34 @@
           </button>
         </div>
         <div class="panel-body">
+          <h3 class="group-label">Reading</h3>
           <label class="row">
             <input type="checkbox" id="opt-split-default" />
-            <span>Open new pages in split view (reader on the left, English on the right)</span>
+            <span>Open new pages in split view</span>
           </label>
+          <p class="note">
+            A new page or a translated passage opens beside the reader in Otzaria's own split view: the reader on the left, English on the right. A reader already beside the plugin is reused when it shows the same text; for another text, the page opens without a reader. The page that opens when the plugin starts does not split.
+          </p>
           <label class="row">
             <input type="checkbox" id="opt-numbers" />
             <span>Show verse and line numbers</span>
           </label>
           <label class="row">
-            <input type="checkbox" id="opt-dictionary" />
-            <span>Use the dictionary for words the library never translated</span>
+            <span>Side-by-side order</span>
+            <select id="opt-order">
+              <option value="hebrew-first">Hebrew on the left</option>
+              <option value="english-first">English on the left</option>
+            </select>
           </label>
+
+          <h3 class="group-label">Which words get an answer</h3>
+          <label class="row">
+            <input type="checkbox" id="opt-assignment" />
+            <span>Match the whole passage before translating a word</span>
+          </label>
+          <p class="note">
+            Pairs each Hebrew word with one English word of the same line and answers only the words it can place; the rest show the passage. It is on for every book. Hand-checked word by word on fresh lines: Genesis 27 of 30 answers right, Mishnah Bava Kamma 16 of 20, Bava Kamma 49 of 60. Siddur Ashkenaz 30 of 30 and Tomer Devorah 36 of 40 were measured on an earlier build. The rest of the library has not been checked yet.
+          </p>
           <label class="row">
             <input type="checkbox" id="opt-answers" />
             <span>More answers instead of more accurate answers</span>
@@ -69,29 +85,30 @@
             Off, a word the passage cannot place is left blank and the passage is shown in its place. On, those words are answered too, and more of the answers are wrong. Measured word by word on 180 lines from three books (Genesis, Exodus, Mishnah Bava Kamma), none of them used while building it: off, 175 answered and 171 right (Genesis 58 of 59, Exodus 57 of 58, Mishnah Bava Kamma 56 of 58); on, 171 answered and 152 right (Genesis 56 of 59, Exodus 55 of 59, Mishnah Bava Kamma 41 of 53). The rest of the library is unchecked either way.
           </p>
           <label class="row">
-            <input type="checkbox" id="opt-assignment" />
-            <span>Match the whole passage before translating a word</span>
+            <input type="checkbox" id="opt-aligner" />
+            <span>Answer from the word aligner, marked as a guess</span>
           </label>
+          <p class="note">
+            A word aligner learnt from the library's own Hebrew-English pairs answers words nothing else can reach - the rare words, the ones the per-book statistics call "said" and the dictionary does not know. It is off by default: about four in five of its answers are right, so they are shown with a guess marker rather than as a checked rendering. Turn it on if you would rather have a marked guess than a blank.
+          </p>
+
+          <h3 class="group-label">Extra sources</h3>
+          <label class="row">
+            <input type="checkbox" id="opt-dictionary" />
+            <span>Use the dictionary for words the library never translated</span>
+          </label>
+          <p class="note">
+            Jastrow for the Talmudic Aramaic and a Hebrew-English list for the rest, used only when the book itself cannot answer a word, and only with a word the line in front of you actually uses. In the thirty-nine books of the Tanach the word is also tagged with its part of speech and its dictionary lemma (Open Scriptures Hebrew Bible, Strong's), so a rare form can be answered from the word it belongs to. It answers more words, and a few of them less surely. Turn it off for the fastest clicking.
+          </p>
           <label class="row">
             <input type="checkbox" id="opt-alignment" />
             <span>Try the statistical alignment table (experimental)</span>
           </label>
           <p class="note">
-            Passage matching pairs each Hebrew word with one English word of the same line and answers only the words it can place; the rest show the passage. It is on for every book. Hand-checked word by word on fresh lines: Genesis 27 of 30 answers right, Mishnah Bava Kamma 16 of 20, Bava Kamma 49 of 60. Siddur Ashkenaz 30 of 30 and Tomer Devorah 36 of 40 were measured on an earlier build. The rest of the library has not been checked yet.
-          </p>
-          <p class="note">
             Trained on the library's own Hebrew-English pairs, it answers words no dictionary lists. About four in five of its extra answers are right, so it is off by default and worth turning on only if you would rather see a guess than a blank.
           </p>
-          <p class="note">
-            Jastrow for the Talmudic Aramaic and a Hebrew-English list for the rest, used only when the book itself cannot answer a word, and only with a word the line in front of you actually uses. In the thirty-nine books of the Tanach the word is also tagged with its part of speech and its dictionary lemma (Open Scriptures Hebrew Bible, Strong's), so a rare form can be answered from the word it belongs to. It answers more words, and a few of them less surely. Turn it off for the fastest clicking.
-          </p>
-          <label class="row">
-            <span>Side-by-side order</span>
-            <select id="opt-order">
-              <option value="hebrew-first">Hebrew on the left</option>
-              <option value="english-first">English on the left</option>
-            </select>
-          </label>
+
+          <h3 class="group-label">Translation libraries</h3>
           <div class="row stack library-settings">
             <strong id="libraries-label">Translation libraries</strong>
             <p class="note" id="pack-info" aria-live="polite"></p>
@@ -102,9 +119,6 @@
             </div>
             <p class="note library-message" id="library-message" role="status"></p>
           </div>
-          <p class="note">
-            With this on, a new page or a translated passage opens beside the reader in Otzaria’s own split view: the reader on the left, English on the right. A reader already beside the plugin is reused when it shows the same text; for another text, the page opens without a reader. The page that opens when the plugin starts does not split.
-          </p>
         </div>
       </aside>
     </div>

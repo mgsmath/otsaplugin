@@ -2435,6 +2435,69 @@ async function main() {
     assert(!r.primary || r.primary.text.toLowerCase().slice(-3) === 'ing' || r.primary.text.toLowerCase().indexOf('one who') === 0, 'a participle keeps a participial answer (got ' + (r.primary && r.primary.text) + ')');
   });
 
+  // ---- the Tanach structural table ---------------------------------------
+  group('Tanach structural words');
+  test('a structural word answers with the rendering the line uses', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Genesis', units: [{ h: ['ויהי ערב ויהי בקר יום אחד'], e: ['It became evening and it became morning, one day.'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'ויהי' }), { line: 'ויהי ערב ויהי בקר יום אחד', preferredUnit: 1 });
+    assert(r.primary && /^it became$/i.test(r.primary.text), 'ויהי must answer the line\'s own rendering (got ' + (r.primary && r.primary.text) + ')');
+  });
+  test('a structural word stays blank when the line does not carry it', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Genesis', units: [{ h: ['ויהי כל נפש'], e: ['All the souls'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'ויהי' }), { line: 'ויהי כל נפש', preferredUnit: 1 });
+    assert(!r.primary || !/there was|it became/i.test(r.primary.text), 'no rendering in the line, no answer (got ' + (r.primary && r.primary.text) + ')');
+  });
+  test('the structural table answers in Tanach only', () => {
+    const p = loadPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { book: 'Berakhot', units: [{ h: ['ויהי הכי'], e: ['and it was so'] }] };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'ויהי' }), { line: 'ויהי הכי', preferredUnit: 1 });
+    assert(!r.primary || r.primary.fromStructural !== true, 'the Tanach table must not answer in the Bavli (got ' + (r.primary && r.primary.text) + ')');
+  });
+
+  // ---- the aligner's answers are a switch ---------------------------------
+  group('aligner guesses');
+  const alignerPlugin = (settings) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otz-eflomal-'));
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'data', 'eflomal.js'),
+      'window.__OTZ_EN = window.__OTZ_EN || {};\n' +
+      'window.__OTZ_EN.eflomalData = ' + JSON.stringify('אבגד=xyzzy:0.9000') + ';\n');
+    const p = loadPlugin(false, { dataDir: dir });
+    if (settings) Object.assign(p.NS.settings, settings);
+    p.__dir = dir;
+    return p;
+  };
+  test('off by default: the aligner adds nothing', () => {
+    const p = alignerPlugin();
+    const WA = p.NS.WordAnalysis;
+    const chunk = { units: [{ h: ['אבגד'], e: ['xyzzy'] }], book: 'Test' };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+    assert(!r.primary || r.primary.fromEflomal !== true, 'the aligner must stay quiet until the reader turns it on (got ' + (r.primary && r.primary.text) + ')');
+    fs.rmSync(p.__dir, { recursive: true, force: true });
+  });
+  test('on: it answers with the aligned word and marks it a guess', () => {
+    const p = alignerPlugin({ aligner: true });
+    const WA = p.NS.WordAnalysis;
+    const chunk = { units: [{ h: ['אבגד'], e: ['xyzzy'] }], book: 'Test' };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+    assert(r.primary && r.primary.text === 'xyzzy', 'the aligned word must be the answer (got ' + (r.primary && r.primary.text) + ')');
+    assert(r.primary.guess === true, 'the answer must be marked a guess');
+    fs.rmSync(p.__dir, { recursive: true, force: true });
+  });
+  test('on: it still refuses a word the line does not use', () => {
+    const p = alignerPlugin({ aligner: true });
+    const WA = p.NS.WordAnalysis;
+    const chunk = { units: [{ h: ['אבגד'], e: ['nothing here'] }], book: 'Test' };
+    const r = WA.analyse(chunk, chunk, WA.wordFromPayload({ word: 'אבגד' }), { line: 'אבגד', preferredUnit: 1 });
+    assert(!r.primary || r.primary.fromEflomal !== true, 'no word in the line, no guess (got ' + (r.primary && r.primary.text) + ')');
+    fs.rmSync(p.__dir, { recursive: true, force: true });
+  });
+
   // ---- Summary ------------------------------------------------------------
   process.stdout.write('\n' + '─'.repeat(60) + '\n');
   process.stdout.write(passed + ' passed, ' + failures.length + ' failed\n');

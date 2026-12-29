@@ -4036,7 +4036,17 @@
     'נמצא': ['it follows', 'it turns out', 'is found'],
     'מת': ['died', 'dies', 'dead'],
     'מיד': ['immediately', 'from the hand of'],
-    'יכול': ['can', 'could', 'is able']
+    'יכול': ['can', 'could', 'is able'],
+    'כגון': ['such as', 'for example'],
+    'כיצד': ['how', 'what is implied', 'in what manner'],
+    'לך': ['to you', 'for you', 'yours'],
+    'קנה': ['acquired', 'buys', 'purchases'],
+    'מכר': ['sold', 'sells'],
+    'עליהן': ['on them', 'upon them', 'about them'],
+    'הפקדון': ['the deposit', 'the deposited item'],
+    'פלוני': ['so-and-so'],
+    'ועל': ['and on', 'and about'],
+    'ויקרא': ['and he called', 'he called']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

@@ -88,6 +88,13 @@ echo "==> [3/6] rendering lexicon (Hebrew word -> English words, counted over th
 node build/make_lexicon.js plugin/data plugin/data/lexicon.js
 node build/make_lexicon.js dist/full-data dist/full-data/lexicon.js
 
+# The aligner's table. It is learnt by eflomal (build/make_eflomal.py), which
+# needs the aligner built on the machine that runs it; the learnt table is
+# committed so a release build does not depend on that. Copy it into both data
+# directories the two editions ship from.
+cp build/eflomal-table.js plugin/data/eflomal.js
+cp build/eflomal-table.js dist/full-data/eflomal.js
+
 echo "==> [3a/6] bilingual dictionary (Jastrow + Hebrew, for words the library never rendered)"
 # Public domain sources, pinned: Jastrow 1903 for the Talmudic Aramaic, the
 # Wiktionary Hebrew extraction for the rest. Consulted only after the book and

@@ -3582,6 +3582,75 @@
   }
   WA.assignmentFor = assignmentFor;
 
+  // The Bavli's own grammar words: a translation renders these with the small
+  // words it uses on every line, so the alignment tables almost never place
+  // them and the reader is left with a blank on the words that carry the
+  // argument. The list is hand-checked, and an answer is only ever given when
+  // the reader's own line carries that rendering (see the rung in `analyse`).
+  var ARAMAIC_FUNCTION = {
+    'נמי': ['also', 'too'],
+    'אלא': ['but', 'rather', 'except'],
+    'אי': ['if'],
+    'ליה': ['him', 'it'],
+    'לה': ['her', 'it'],
+    'ביה': ['it', 'him'],
+    'גבי': ['with', 'regarding', 'concerning'],
+    'תנאי': ['condition', 'stipulation'],
+    'דכתיב': ['written', 'as it is written'],
+    'דתניא': ['taught', 'it was taught'],
+    'מאי': ['what'],
+    'במאי': ['what', 'with what'],
+    'היכי': ['how'],
+    'אמאי': ['why'],
+    'מידי': ['something', 'anything'],
+    'הכי': ['so', 'thus'],
+    'השתא': ['now'],
+    'דאמר': ['said', 'says'],
+    'אמרי': ['say', 'said'],
+    'רבנן': ['rabbis', 'sages'],
+    'מתניתין': ['mishna'],
+    'ברייתא': ['baraita'],
+    'הלכתא': ['halakha', 'law'],
+    'פליגי': ['disagree', 'dispute'],
+    'קמיפלגי': ['disagree', 'dispute'],
+    'מיתיבי': ['objected', 'raises'],
+    'תיובתא': ['objection'],
+    'קושיא': ['difficulty', 'question'],
+    'דהא': ['since', 'as'],
+    'והא': ['but', 'behold'],
+    'לאפוקי': ['exclude', 'to exclude'],
+    'איכא': ['there is', 'there are'],
+    'ליכא': ['there is not', 'there is no'],
+    'הוה': ['was', 'is'],
+    'הוי': ['is', 'was', 'be'],
+    'צריך': ['needs', 'requires', 'required'],
+    'אסור': ['forbidden', 'prohibited'],
+    'מותר': ['permitted', 'allowed'],
+    'חייב': ['liable', 'obligated'],
+    'פטור': ['exempt'],
+    'קאמר': ['says', 'said'],
+    'תנו': ['taught', 'we learned'],
+    'שמעינן': ['we learned'],
+    'משמע': ['it means', 'implies']
+  };
+
+  /** The hand-checked renderings of an Aramaic grammar word, prefixes off. */
+  function aramaicRenderings(word) {
+    if (!word) return null;
+    var w = String(word);
+    var hit = ARAMAIC_FUNCTION[w];
+    if (hit) return hit;
+    if (w.length > 2 && 'ודהבלמשכ'.indexOf(w.charAt(0)) >= 0) {
+      hit = ARAMAIC_FUNCTION[w.slice(1)];
+      if (hit) return hit;
+    }
+    if (w.length > 3 && 'שדהודבלמכ'.indexOf(w.slice(0, 2)) >= 0) {
+      hit = ARAMAIC_FUNCTION[w.slice(2)];
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   WA.analyse = function (book, chunk, wordInfo, opts) {
     opts = opts || {};
     var result = {
@@ -3765,6 +3834,24 @@
               result.listing = [result.primary];
               result.analysed = pass.line.slice(0, 1);
             }
+          }
+        }
+      }
+      // The Bavli's own grammar words come from the hand-checked table above,
+      // and only with a rendering this line actually uses - the same rule the
+      // lexicon below obeys, and the reason these answers cannot invent a word
+      // the reader cannot find in the translation.
+      if (!result.primary && pass.line.length) {
+        var aramList = aramaicRenderings(wordInfo.word);
+        if (aramList) {
+          var lineEnglishA = pass.line[0].literal || pass.line[0].english || '';
+          var lineWordsA = ' ' + englishTokens(lineEnglishA).join(' ') + ' ';
+          for (var al = 0; al < aramList.length; al++) {
+            if (lineWordsA.indexOf(' ' + aramList[al] + ' ') < 0) continue;
+            result.primary = { text: aramList[al], label: aramList[al], count: 0, words: 1, fromAramaic: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
           }
         }
       }

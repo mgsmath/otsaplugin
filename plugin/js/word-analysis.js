@@ -4000,7 +4000,25 @@
     'בית': ['house', 'temple'],
     'מוסף': ['additional', 'musaf'],
     'מהן': ['from them', 'of them'],
-    'תמיד': ['always', 'constantly', 'daily']
+    'תמיד': ['always', 'constantly', 'daily'],
+    'חמץ': ['leaven', 'hametz', 'leavened bread', 'leavened'],
+    'מפני': ['because of', 'on account of', 'due to', 'before'],
+    'מוציא': ['brings forth', 'takes out', 'removes'],
+    'עשר': ['tithe', 'ten', 'rich'],
+    'ידי': ['hands of', 'hand of', 'by'],
+    'בו': ['in it', 'with it', 'therein'],
+    'שמע': ['hear', 'shema'],
+    'מכת': ['plague', 'striking', 'beating'],
+    'למחר': ['the next day', 'tomorrow'],
+    'יצא': ['left', 'departs', 'went out'],
+    'התוקע': ['blows', 'the one who blows'],
+    'תוקעין': ['blow', 'blow the shofar'],
+    'תוקע': ['blows', 'blow'],
+    'תקע': ['blow', 'blows'],
+    'תרועת': ['teruah', 'sounding', 'blast'],
+    'האוכל': ['eats', 'one who eats'],
+    'בין': ['between'],
+    'ארבעה': ['four']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

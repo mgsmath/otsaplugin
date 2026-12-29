@@ -541,6 +541,22 @@ select {
   color: var(--color-on-surface-variant);
 }
 
+/* A settings section heading: the panel is grouped, so the eye can find the
+   switch it wants without reading every note. */
+.group-label {
+  margin: 18px 0 2px;
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-on-surface-variant);
+}
+
+.panel-body > .group-label:first-child {
+  margin-top: 4px;
+}
+
 /* ---- available texts ----------------------------------------------------- */
 
 .coverage h2,

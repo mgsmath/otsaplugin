@@ -1846,6 +1846,13 @@
     return !!TANACH[title.toLowerCase().trim()];
   }
 
+  /** The Mishneh Torah's own books, whose translation is formulaic. */
+  function mtBook(chunk) {
+    var title = chunk && chunk.book;
+    if (!title || typeof title !== 'string') return false;
+    return /^mishneh\s+torah/i.test(title.trim());
+  }
+
   function morphOn() {
     return !NS.settings || NS.settings.morph !== false;
   }
@@ -3874,6 +3881,77 @@
     'ההוא': ['that']
   };
 
+  // The Mishneh Torah's formulaic words. This translation says "It is an
+  // affirmative precept", "of the Sages", "is obligated" - a fixed vocabulary
+  // the per-book statistics never reach, and the reason half its words are
+  // blank. Same rule as the Tanach table: the line has to carry the rendering.
+  var MT_STRUCTURAL = {
+    'מצות': ['precept', 'commandment', 'mitzvah'],
+    'מצוה': ['precept', 'commandment', 'mitzvah'],
+    'ומצוה': ['and a precept', 'and a commandment'],
+    'עשה': ['affirmative', 'positive'],
+    'לאו': ['prohibition', 'negative', 'negative precept'],
+    'לברך': ['to say', 'to bless', 'to recite'],
+    'מברך': ['recites', 'blesses', 'recite', 'bless'],
+    'מברכין': ['recite', 'bless'],
+    'ברכה': ['blessing'],
+    'ברכות': ['blessings'],
+    'אכילת': ['eating'],
+    'אכילה': ['eating'],
+    'דברים': ['words', 'things'],
+    'ואינו': ['and it is not', 'but it is not', 'and he is not'],
+    'אינו': ['is not', 'he is not', 'it is not'],
+    'חיב': ['is obligated', 'is liable', 'must', 'is required'],
+    'חייב': ['is obligated', 'is liable', 'must', 'is required'],
+    'חיבין': ['are obligated', 'are liable', 'must'],
+    'אלא': ['but', 'rather', 'except'],
+    'כן': ['so', 'thus'],
+    'כך': ['so', 'thus', 'this'],
+    'שבע': ['satisfied', 'seven'],
+    'אכל': ['eat', 'eats', 'ate'],
+    'על': ['about', 'upon', 'on'],
+    'אחר': ['after'],
+    'ואחר': ['and after', 'after'],
+    'יהנה': ['derives benefit', 'benefits', 'enjoys'],
+    'נהנה': ['derives benefit', 'benefits'],
+    'הנהנה': ['derives benefit', 'benefits', 'one who derives benefit'],
+    'ההניה': ['enjoyment', 'benefit'],
+    'אפלו': ['even'],
+    'ואפלו': ['even'],
+    'שהוא': ['that it is', 'which is', 'that he is'],
+    'אם': ['if'],
+    'טוב': ['good', 'well'],
+    'מה': ['what'],
+    'אינה': ['is not'],
+    'צריכה': ['requires', 'needs', 'must'],
+    'צריכין': ['require', 'must', 'need'],
+    'לאחריה': ['after it', 'afterwards'],
+    'יעשה': ['does', 'performs', 'fulfill'],
+    'אותה': ['it', 'her'],
+    'רבות': ['many', 'numerous'],
+    'תקנו': ['ordained', 'instituted', 'enacted'],
+    'דרך': ['manner', 'way', 'by way of'],
+    'ודרך': ['and manner', 'and way'],
+    'הודיה': ['thanksgiving', 'thanks'],
+    'והודיה': ['and thanksgiving', 'thanksgiving'],
+    'בקשה': ['request', 'supplication'],
+    'לזכר': ['to mention', 'to remember'],
+    'הבורא': ['the creator'],
+    'תמיד': ['always', 'constantly'],
+    'מדברי': ['of the sages', 'by the words of the sages', 'of the scribes'],
+    'ומדברי': ['of the sages', 'by the words of the sages', 'of the scribes'],
+    'סופרים': ['sages', 'scribes'],
+    'חכמים': ['sages', 'the sages'],
+    'אסור': ['forbidden', 'prohibited'],
+    'מותר': ['permitted', 'allowed'],
+    'פטור': ['exempt'],
+    'פטורים': ['are exempt'],
+    'דין': ['law', 'rule'],
+    'הדין': ['the law', 'the rule'],
+    'הלכה': ['halakha', 'law'],
+    'הלכות': ['laws', 'halakhot']
+  };
+
   /** The hand-checked stock renderings of a Tanach structural word. */
   function structuralRenderings(word) {
     if (!word) return null;
@@ -4148,6 +4226,26 @@
             if (!lineCarries(lineEflomal, efForm)) continue;
             if (functionWordMismatch(wordInfo.word, { text: efForm })) continue;
             result.primary = { text: efForm, label: efForm, count: 0, words: efForm.split(' ').length, fromEflomal: true, guess: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
+      // The Mishneh Torah's formulaic words, the same way: only with a
+      // rendering this line already carries.
+      if (!result.primary && pass.line.length && mtBook(chunk)) {
+        var mtList = MT_STRUCTURAL[String(wordInfo.word)];
+        if (!mtList && wordInfo.word && String(wordInfo.word).length > 2 && 'ושהכל'.indexOf(String(wordInfo.word).charAt(0)) >= 0) {
+          mtList = MT_STRUCTURAL[String(wordInfo.word).slice(1)];
+        }
+        if (mtList) {
+          var lineMt = englishForLine(result.occurrences, opts.line);
+          var mtWords = ' ' + englishTokens(lineMt).join(' ') + ' ';
+          for (var mt = 0; mt < mtList.length; mt++) {
+            if (mtWords.indexOf(' ' + mtList[mt] + ' ') < 0) continue;
+            if (functionWordMismatch(wordInfo.word, { text: mtList[mt] })) continue;
+            result.primary = { text: mtList[mt], label: mtList[mt], count: 0, words: mtList[mt].split(' ').length, fromStructural: true, fromMishneh: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
             break;

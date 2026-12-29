@@ -4046,7 +4046,18 @@
     'הפקדון': ['the deposit', 'the deposited item'],
     'פלוני': ['so-and-so'],
     'ועל': ['and on', 'and about'],
-    'ויקרא': ['and he called', 'he called']
+    'ויקרא': ['and he called', 'he called'],
+    'שנאמר': ['as it is said', 'for it is said', 'as it says', 'as it states', 'as the verse states'],
+    'עבד': ['slave', 'servant', 'serves'],
+    'בית': ['house', 'temple', 'court', 'the court'],
+    'תולדות': ['offspring', 'descendants', 'generations'],
+    'תעשה': ['do', 'shall do', 'perform', 'you shall do'],
+    'שלם': ['paid', 'complete', 'intact', 'whole'],
+    'מזיק': ['damager', 'one who causes damage'],
+    'ניזק': ['the injured party', 'the damaged party'],
+    'שור': ['ox'],
+    'בור': ['pit'],
+    'אש': ['fire']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

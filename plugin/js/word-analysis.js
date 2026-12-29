@@ -3906,7 +3906,7 @@
     'חיבין': ['are obligated', 'are liable', 'must'],
     'אלא': ['but', 'rather', 'except'],
     'כן': ['so', 'thus'],
-    'כך': ['so', 'thus', 'this'],
+    'כך': ['so', 'thus'],
     'שבע': ['satisfied', 'seven'],
     'אכל': ['eat', 'eats', 'ate'],
     'על': ['about', 'upon', 'on'],
@@ -3964,6 +3964,7 @@
     'פי': ['mouth', 'according to'],
     'מתר': ['permitted', 'allowed'],
     'כל': ['all', 'every', 'any'],
+    'לכל': ['all', 'to all', 'for all'],
     'גרה': ['cud', 'chews'],
     'מעלה': ['chews', 'brings up', 'raises'],
     'מעלת': ['chews', 'brings up'],
@@ -3979,7 +3980,27 @@
     'מצא': ['found', 'finds'],
     'מין': ['kind', 'species', 'type'],
     'מביתו': ['from his house', 'his house'],
-    'לפניו': ['before him', 'before']
+    'לפניו': ['before him', 'before'],
+    'עבר': ['transgressed', 'passed', 'committed'],
+    'שעבר': ['that transgressed', 'who transgressed', 'that passed'],
+    'אדם': ['man', 'person', 'adam'],
+    'פי': ['mouth', 'according to', 'by'],
+    'הכפורים': ['atonement', 'the atonement'],
+    'אותן': ['them'],
+    'עליו': ['on him', 'upon him', 'about him', 'for it'],
+    'עליהם': ['on them', 'upon them', 'about them'],
+    'יום': ['day'],
+    'תשובה': ['repentance', 'return'],
+    'תפלת': ['prayer', 'the prayer of'],
+    'התפלות': ['prayers', 'the prayers'],
+    'תעזב': ['forsake', 'abandon', 'leave'],
+    'כרת': ['excision', 'cut off'],
+    'ועשה': ['and does', 'and performs', 'does'],
+    'ודוי': ['confession', 'confessing'],
+    'בית': ['house', 'temple'],
+    'מוסף': ['additional', 'musaf'],
+    'מהן': ['from them', 'of them'],
+    'תמיד': ['always', 'constantly', 'daily']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */
@@ -4266,7 +4287,7 @@
       // rendering this line already carries.
       if (!result.primary && pass.line.length && mtBook(chunk)) {
         var mtList = MT_STRUCTURAL[String(wordInfo.word)];
-        if (!mtList && wordInfo.word && String(wordInfo.word).length > 2 && 'ושהכל'.indexOf(String(wordInfo.word).charAt(0)) >= 0) {
+        if (!mtList && wordInfo.word && String(wordInfo.word).length > 3 && 'ושהכל'.indexOf(String(wordInfo.word).charAt(0)) >= 0) {
           mtList = MT_STRUCTURAL[String(wordInfo.word).slice(1)];
         }
         if (mtList) {

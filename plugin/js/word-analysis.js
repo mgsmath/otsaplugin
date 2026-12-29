@@ -3753,6 +3753,34 @@
     'משמע': ['it means', 'implies']
   };
 
+  // The Tanach's structural words, hand-checked against the pack's own lines
+  // (the Koren text of the five Chumashim). Every one of these is left blank by
+  // the per-book statistics and by all four shipped tables, and together they
+  // are a large share of the Chumash's blanks: ויהי alone is the commonest blank
+  // word in the Torah. A word is answered only with a phrase this line already
+  // uses, so the answer is always something the reader can find in front of
+  // them, and the list holds only renderings this translation really gives.
+  var TANACH_STRUCTURAL = {
+    'ויהי': ['there was', 'it became', 'and there was', 'and it became', 'it came to pass', 'and it came to pass', 'he became', 'she became', 'it was', 'and it was'],
+    'ויהיו': ['there were', 'and there were', 'they became', 'these were'],
+    'ריח': ['fragrance', 'scent', 'smell'],
+    'שמות': ['names'],
+    'שמת': ['names of', 'the names of'],
+    'פני': ['surface of', 'face of', 'surface', 'face', 'presence of', 'presence'],
+    'בני': ['sons of', 'the sons of', 'bnei'],
+    'למטה': ['a rod', 'of the tribe of', 'downward', 'below'],
+    'מבן': ['from the age of', 'from age'],
+    'לכם': ['to you', 'for you', 'yours'],
+    'אלהים': ['elohim', 'god', 'rulers', 'judges'],
+    'ההוא': ['that']
+  };
+
+  /** The hand-checked stock renderings of a Tanach structural word. */
+  function structuralRenderings(word) {
+    if (!word) return null;
+    return TANACH_STRUCTURAL[String(word)] || null;
+  }
+
   /** The hand-checked renderings of an Aramaic grammar word, prefixes off. */
   function aramaicRenderings(word) {
     if (!word) return null;
@@ -3956,6 +3984,23 @@
           }
         }
       }
+      // The Tanach's structural words come from the hand-checked table above,
+      // and only with a rendering this line actually uses - the same rule the
+      // Aramaic table and the lexicon obey. The statistics never reach them.
+      if (!result.primary && pass.line.length && tanachBook(chunk)) {
+        var structuralList = structuralRenderings(wordInfo.word);
+        if (structuralList) {
+          var lineStructural = pass.line[0].literal || pass.line[0].english || '';
+          for (var sr = 0; sr < structuralList.length; sr++) {
+            if (!lineCarries(lineStructural, structuralList[sr])) continue;
+            if (functionWordMismatch(wordInfo.word, { text: structuralList[sr] })) continue;
+            result.primary = { text: structuralList[sr], label: structuralList[sr], count: 0, words: structuralList[sr].split(' ').length, fromStructural: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
       // The Bavli's own grammar words come from the hand-checked table above,
       // and only with a rendering this line actually uses - the same rule the
       // lexicon below obeys, and the reason these answers cannot invent a word
@@ -4077,7 +4122,7 @@
           }
         }
       }
-      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma &&
+      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural &&
           assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
         result.primary = null;
       }

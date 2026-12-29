@@ -4057,7 +4057,23 @@
     'ניזק': ['the injured party', 'the damaged party'],
     'שור': ['ox'],
     'בור': ['pit'],
-    'אש': ['fire']
+    'אש': ['fire'],
+    'פתח': ['opening', 'opening of', 'entrance'],
+    'שהתקינו': ['that they ordained', 'which they ordained', 'instituted'],
+    'עמוד': ['standing', 'pillar'],
+    'לחתם': ['to seal', 'to conclude', 'to sign'],
+    'וסים': ['and concludes', 'concludes'],
+    'שניה': ['second'],
+    'מקום': ['place'],
+    'יציאת': ['the emergence', 'going out', 'rising of'],
+    'הנץ': ['sunrise', 'the rising of the sun'],
+    'במעריב': ['in the evening', 'the evening service'],
+    'ביוצר': ['in the morning', 'the morning service'],
+    'שתעלה': ['that rises', 'that goes up'],
+    'תפלין': ['tefillin'],
+    'ציצית': ['fringes', 'tzitzit'],
+    'מזוזה': ['mezuzah'],
+    'טלית': ['tallit', 'cloak']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

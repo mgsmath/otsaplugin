@@ -960,7 +960,20 @@
     '\u05e9': ['that', 'which'],
     '\u05d3': ['that', 'which']
   };
-  function cliticBackoff(word, englishLine, chunk) {
+  /** Whether the line's own assignment already places another token on this word. */
+  function claimedInLine(form, englishLine, hebrewLine) {
+    if (!hebrewLine) return false;
+    var assigned = assignmentFor(null, { hebrew: hebrewLine, english: englishLine }) || {};
+    var target = String(form).toLowerCase();
+    for (var tok in assigned) {
+      var a = assigned[tok];
+      if (!a || !a.text) continue;
+      if (String(a.text).toLowerCase() === target) return true;
+    }
+    return false;
+  }
+
+  function cliticBackoff(word, englishLine, chunk, hebrewLine) {
     if (!word || !englishLine) return null;
     var w = String(word);
     if (w.length < 3) return null;
@@ -985,8 +998,20 @@
       for (var e = 0; e < entries.length; e++) {
         if (entries[e].p < WA.CLITIC_MIN_P) continue;
         var form = String(entries[e].form);
-        if (lineWords.indexOf(' ' + form + ' ') < 0) continue;
-        return { text: form, label: form, count: 0, words: 1, fromClitic: true };
+        // The line's own form: a plural the stem is rendered with ("Gods" for
+        // אלהים) is the word the reader sees; the singular elsewhere in the line
+        // belongs to another token.
+        var pick = null;
+        var plural = /(\u05d9\u05dd|\u05d5\u05ea|\u05d9\u05df|\u05dd)$/.test(w);
+        var shapes = plural ? [form + 's', form] : [form, form + 's'];
+        for (var sh = 0; sh < shapes.length; sh++) {
+          var cand = shapes[sh];
+          if (lineWords.indexOf(' ' + cand + ' ') < 0) continue;
+          if (!pick) pick = cand;
+          if (!claimedInLine(cand, englishLine, hebrewLine)) { pick = cand; break; }
+        }
+        if (!pick) continue;
+        return { text: pick, label: pick, count: 0, words: 1, fromClitic: true };
       }
     }
     return null;
@@ -4091,7 +4116,7 @@
     // The same word with its clitic taken off, if the line carries both halves.
     if (!result.primary && WA.CLITIC_BACKOFF && opts.line) {
       var lineEng4 = englishForLine(result.occurrences, opts.line);
-      var clitic = cliticBackoff(wordInfo.word, lineEng4, chunk);
+      var clitic = cliticBackoff(wordInfo.word, lineEng4, chunk, opts.line);
       if (clitic) {
         result.primary = clitic;
         result.listing = [clitic];

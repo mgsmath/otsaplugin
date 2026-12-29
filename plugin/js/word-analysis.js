@@ -35,6 +35,8 @@
   WA.DEFINITE_VERB_GATE = true;
   WA.SYNONYMS = true;
   WA.ISLAND = true;
+  WA.CLITIC_BACKOFF = true;
+  WA.CLITIC_MIN_P = 0.5;
   WA.ELIMINATION = true;
   WA.ELIM_MIN_P = 0.5;
   WA.ELIM_USE_DICT = false;
@@ -943,6 +945,51 @@
     }
     if (!best) return null;
     return { text: best.text, label: best.text, count: 1, words: 1, fromIsland: true };
+  }
+
+  // A word the tables never place may be a stem they do place with a clitic in
+  // front of it: the reader's line has to carry both halves - the stem's
+  // rendering and the prefix's own word - or nothing is shown.
+  var CLITIC_WORD = {
+    '\u05d5': ['and'],
+    '\u05d4': ['the'],
+    '\u05d1': ['in', 'with'],
+    '\u05db': ['as', 'like'],
+    '\u05dc': ['to', 'for'],
+    '\u05de': ['from'],
+    '\u05e9': ['that', 'which'],
+    '\u05d3': ['that', 'which']
+  };
+  function cliticBackoff(word, englishLine, chunk) {
+    if (!word || !englishLine) return null;
+    var w = String(word);
+    if (w.length < 3) return null;
+    var words = englishTokens(englishLine);
+    if (!words.length) return null;
+    var lineWords = ' ' + words.join(' ') + ' ';
+    var cuts = [];
+    var head = w.charAt(0);
+    if (CLITIC_WORD[head]) cuts.push({ stem: w.slice(1), need: CLITIC_WORD[head] });
+    if (w.charAt(0) === '\u05d5' && CLITIC_WORD[w.charAt(1)] && w.length > 3) {
+      cuts.push({ stem: w.slice(2), need: ['and'].concat(CLITIC_WORD[w.charAt(1)]) });
+    }
+    for (var c = 0; c < cuts.length; c++) {
+      var cut = cuts[c];
+      if (!cut.stem || cut.stem.length < 2) continue;
+      var ok = false;
+      for (var n = 0; n < cut.need.length; n++) {
+        if (lineWords.indexOf(' ' + cut.need[n] + ' ') >= 0) { ok = true; break; }
+      }
+      if (!ok) continue;
+      var entries = lexiconEntries(cut.stem) || [];
+      for (var e = 0; e < entries.length; e++) {
+        if (entries[e].p < WA.CLITIC_MIN_P) continue;
+        var form = String(entries[e].form);
+        if (lineWords.indexOf(' ' + form + ' ') < 0) continue;
+        return { text: form, label: form, count: 0, words: 1, fromClitic: true };
+      }
+    }
+    return null;
   }
 
   function eliminationAnswer(word, hebrewLine, englishLine, chunk) {
@@ -4038,6 +4085,18 @@
         result.listing = [isl];
         result.mode = 'analysed';
         result.reason = 'island';
+        return result;
+      }
+    }
+    // The same word with its clitic taken off, if the line carries both halves.
+    if (!result.primary && WA.CLITIC_BACKOFF && opts.line) {
+      var lineEng4 = englishForLine(result.occurrences, opts.line);
+      var clitic = cliticBackoff(wordInfo.word, lineEng4, chunk);
+      if (clitic) {
+        result.primary = clitic;
+        result.listing = [clitic];
+        result.mode = 'analysed';
+        result.reason = 'clitic';
         return result;
       }
     }

@@ -4018,7 +4018,25 @@
     'תרועת': ['teruah', 'sounding', 'blast'],
     'האוכל': ['eats', 'one who eats'],
     'בין': ['between'],
-    'ארבעה': ['four']
+    'ארבעה': ['four'],
+    'קודמין': ['precede', 'take precedence', 'come first', 'takes precedence'],
+    'קודם': ['precedes', 'before', 'prior'],
+    'זרע': ['seed', 'offspring', 'descendants'],
+    'השומר': ['the watchman', 'the bailee', 'watchman'],
+    'שומר': ['watchman', 'bailee', 'guardian'],
+    'עמו': ['with him', 'his people'],
+    'היה': ['was', 'would be', 'is'],
+    'כיוצא': ['like', 'similar to', 'the like of'],
+    'הכל': ['everything', 'all', 'the whole'],
+    'שהיה': ['that was', 'which was', 'who was'],
+    'הדבר': ['the matter', 'the thing'],
+    'בזה': ['in this', 'with this', 'thereby'],
+    'שמות': ['names'],
+    'סוף': ['end', 'ultimately'],
+    'נמצא': ['it follows', 'it turns out', 'is found'],
+    'מת': ['died', 'dies', 'dead'],
+    'מיד': ['immediately', 'from the hand of'],
+    'יכול': ['can', 'could', 'is able']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

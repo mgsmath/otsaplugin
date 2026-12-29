@@ -4073,7 +4073,20 @@
     'תפלין': ['tefillin'],
     'ציצית': ['fringes', 'tzitzit'],
     'מזוזה': ['mezuzah'],
-    'טלית': ['tallit', 'cloak']
+    'טלית': ['tallit', 'cloak'],
+    'ישראל': ['israel', 'jew', 'jewish'],
+    'לארץ': ['to the land', 'the land of israel', 'to the land of israel'],
+    'בארץ': ['in the land', 'in the land of israel'],
+    'חוצה': ['outside', 'abroad'],
+    'עולי': ['who came up', 'those who came up'],
+    'מתנות': ['gifts', 'the gifts'],
+    'מעשר': ['tithe', 'the tithe'],
+    'תרומות': ['heave offerings', 'terumot', 'the heave offerings'],
+    'שלו': ['his', 'of his'],
+    'שהחזיקו': ['who took possession', 'that took possession', 'who held'],
+    'קדשה': ['consecrated', 'designated'],
+    'עשרה': ['ten', 'ten of'],
+    'למותר': ['to the remainder', 'the remainder', 'surplus']
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

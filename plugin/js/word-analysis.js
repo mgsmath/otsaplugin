@@ -4374,6 +4374,9 @@
     'הנאה': ['pleasure', 'benefit', 'enjoyment'],
     'אדם': ['person', 'man', 'people'],
     'אני': ['I'],
+    'בשבת': ['week', 'on Shabbat', 'Shabbat', 'Sabbath'],
+    'משכים': ['go early', 'goes early', 'rise early', 'early'],
+    'שקדו': ['assiduous', 'diligent', 'were assiduous'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

@@ -4373,6 +4373,7 @@
     'אבות': ['primary categories', 'primary category', 'fathers'],
     'הנאה': ['pleasure', 'benefit', 'enjoyment'],
     'אדם': ['person', 'man', 'people'],
+    'אני': ['I'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

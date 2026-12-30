@@ -3867,7 +3867,21 @@
     'תנו': ['taught', 'we learned'],
     'שמעינן': ['we learned'],
     'משמע': ['it means', 'implies']
-  };
+,
+    // The Bavli's own common blanks: the transliterated objects and the
+    // yeshiva vocabulary this translation keeps in Aramaic.
+    'עמוד': ['rise', 'standing', 'pillar'],
+    'מחיצה': ['mechitzah', 'partition'],
+    'גויל': ['gvil'],
+    'טפח': ['tefach', 'handbreadth'],
+    'מאימתי': ['from what time', 'since when'],
+    'מברך': ['recites', 'blesses'],
+    'לפניה': ['before it'],
+    'לאחריה': ['after it'],
+    'שמע': ['shema'],
+    'קאי': ['stands'],
+    'ראיה': ['proof', 'evidence'],
+    'שיעלה': ['the rise of', 'rises']  };
 
   // The Tanach's structural words, hand-checked against the pack's own lines
   // (the Koren text of the five Chumashim). Every one of these is left blank by

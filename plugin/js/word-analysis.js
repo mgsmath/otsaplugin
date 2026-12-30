@@ -3892,6 +3892,15 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'קרי': ["characterized as"],
+    'מהן': ["some"],
+    'תו': ["furthermore"],
+    'לילך': ["to move"],
+    'חיים': ["animating spirit"],
+    'הרי': ["characteristics"],
+    'בהן': ["them"],
+    'הבא': ["has intercourse", "has connection"],
+    'אחות': ["sister"],
     'אבות': ["generative categories"],
     'כיוצא': ["covered under"],
     'מכלל': ["implied"],
@@ -3910,6 +3919,12 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.67: the same two tractates, one round further - הבא "has intercourse",
+  // אחות "sister", הרי "characteristics" (לא הרי ... כהרי), בהן/שבהן "them", לילך "to move",
+  // חיים "animating spirit" (רוח חיים), קרי "characterized as", מהן "some", תו "furthermore".
+  // Bava Kamma 86/134 -> 93/134, Keritot 129/191 -> 137/191. לא "no" was measured wrong
+  // (it fired in Exodus 2:3 on "no longer") and is deliberately absent.
 
   // Batch v1.1.66 (Bava Kamma + Keritot, the tractates the user asked for):
   // שנא "difference" (לא שנא = "There is no difference"), כהרי "similar to",

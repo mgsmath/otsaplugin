@@ -3892,6 +3892,9 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'בעל': ["homeowner"],
+    'ונתן': ["placed"],
+    'ממש': ["itself"],
     'פסולה': ["not valid"],
     'מבוי': ["alley"],
     'הכל': ["Everyone", "everyone"],
@@ -3931,6 +3934,12 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.75 (wider Bavli, fourth round): ממש "itself" (נגהי ממש = "morning"
+  // itself), בעל "homeowner" (בעל הבית, the same answer the token הבית gives),
+  // ונתן "placed" (ונתן לתוך ידו = "placed into the hand of"). 645/928 -> 654/928.
+  // Measured wrong and left out: נזק "Damages" - the family match fires on any line
+  // with "do damage" (Bava Kamma 1:4, where the translation folds it away).
 
   // Batch v1.1.74 (wider Bavli, third round): פסולה "not valid" (סוכה ...
   // פסולה = "is not valid"), מבוי "alley", הכל "Everyone" (הכל שוחטין =

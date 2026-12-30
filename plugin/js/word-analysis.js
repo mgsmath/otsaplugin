@@ -3881,7 +3881,7 @@
     'ההוא': ['that'],
     'למינה': ['of its kind', 'according to its kind', 'its kind', 'after its kind'],
     'למינהם': ['of their kind', 'according to their kinds', 'their kind'],
-    'ישראל': ['israel', 'israelites', 'bnei yisroel'],
+    'ישראל': ['israel', 'yisrael', 'yisroel', 'israelites', 'bnei yisroel', 'bnei yisrael', 'jewish'],
     'נפש': ['soul', 'person', 'life'],
     'מנחה': ['meal-offering', 'meal offering', 'offering', 'gift'],
     'עלה': ['burnt-offering', 'burnt offering', 'offering'],
@@ -4550,6 +4550,24 @@
       if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural && !result.primary.fromEflomal && !result.primary.fromLexicon &&
           assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
         result.primary = null;
+        // The gate refused a word the passage guessed at. A hand-checked table
+        // answer the line carries is still the better answer than nothing:
+        // שמות was refused here and the Tanach table's "names" never got a
+        // chance, because the rung above it had already spoken.
+        if (pass.line.length && tanachBook(chunk)) {
+          var fallbackList = structuralRenderings(wordInfo.word);
+          if (fallbackList) {
+            var fallbackLine = pass.line[0].literal || pass.line[0].english || '';
+            for (var fb = 0; fb < fallbackList.length; fb++) {
+              if (!lineCarries(fallbackLine, fallbackList[fb])) continue;
+              if (functionWordMismatch(wordInfo.word, { text: fallbackList[fb] })) continue;
+              result.primary = { text: fallbackList[fb], label: fallbackList[fb], count: 0, words: fallbackList[fb].split(' ').length, fromStructural: true };
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+              break;
+            }
+          }
+        }
       }
       if (result.primary) {
         result.primary.label = originalCase(result.analysed, result.primary.text);

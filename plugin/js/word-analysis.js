@@ -3916,7 +3916,7 @@
     'הדדי': ["simultaneously"],
     'בהדי': ["simultaneously"],
     'שדרכן': ["are wont to"],
-    'שנא': ["difference"],
+    'שנא': ["difference", "differentiate"],
     'כהרי': ["similar to"],
     'אב': ["generative category", "primary category"],
     'תולדה': ["derivative category", "subcategory"],
@@ -3928,6 +3928,9 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.73 (Bava Kamma 3:6, 3:10): שנא gains "differentiate" - "we don't
+  // differentiate between complete consumption and partial". 378/633 -> 386/633.
 
   // Batch v1.1.72 (Bava Kamma, chapters 2-3 on a 40-segment sample):
   // רגל/הרגל "Trampling" where the translation names the category and "regel"

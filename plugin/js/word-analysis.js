@@ -4356,6 +4356,22 @@
     'מפי': ["from the Oral Tradition"],
   };
 
+  /**
+   * The Bavli's own extra vocabulary, kept out of the Aramaic table on purpose:
+   * these are Hebrew forms whose Aramaic-table rendering ("no" for לא) would be
+   * wrong in a Tanach line that says "could no longer", so they answer in the
+   * tractates only.
+   */
+  var BAVLI_STRUCTURAL = {
+    'לא': ['no', 'not'],
+    'בלא': ['without'],
+    'מנלן': ['from where', 'where do we learn', 'from where do we learn'],
+    'תמו': ['entirety', 'to entirety', 'completely'],
+    'קרן': ['goring', 'horn', 'keren'],
+    'קרנא': ['keren', 'goring', 'horn'],
+    'שלוחי': ['sent out', 'being sent', 'messengers'],
+  };
+
   /** The hand-checked stock renderings of a Tanach structural word. */
   function structuralRenderings(word) {
     if (!word) return null;
@@ -4374,6 +4390,23 @@
     }
     if (w.length > 3 && 'שדהודבלמכ'.indexOf(w.slice(0, 2)) >= 0) {
       hit = ARAMAIC_FUNCTION[w.slice(2)];
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /** The Bavli's extra renderings, prefixes off. Tractates only. */
+  function bavliRenderings(word) {
+    if (!word) return null;
+    var w = String(word);
+    var hit = BAVLI_STRUCTURAL[w];
+    if (hit) return hit;
+    if (w.length > 2 && 'ודהבלמשכ'.indexOf(w.charAt(0)) >= 0) {
+      hit = BAVLI_STRUCTURAL[w.slice(1)];
+      if (hit) return hit;
+    }
+    if (w.length > 3 && 'שדהודבלמכ'.indexOf(w.slice(0, 2)) >= 0) {
+      hit = BAVLI_STRUCTURAL[w.slice(2)];
       if (hit) return hit;
     }
     return null;
@@ -4672,6 +4705,21 @@
           }
         }
       }
+      // The Bavli's extra vocabulary: the tractates' own forms, answered the
+      // same way - only with a rendering this line actually carries.
+      if (!result.primary && pass.line.length && !tanachBook(chunk) && !mtBook(chunk)) {
+        var bavliList = bavliRenderings(wordInfo.word);
+        if (bavliList) {
+          var lineBavli = pass.line[0].literal || pass.line[0].english || '';
+          for (var bv = 0; bv < bavliList.length; bv++) {
+            if (!lineCarries(lineBavli, bavliList[bv])) continue;
+            result.primary = { text: bavliList[bv], label: bavliList[bv], count: 0, words: bavliList[bv].split(' ').length, fromStructural: true, fromBavli: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
       // Last resort: the library's own rendering table. It answers only with a
       // word this line actually uses, which is what keeps it honest. Gated like
       // every other lexicon path, so that a caller asking one source at a time
@@ -4823,6 +4871,21 @@
               if (!lineCarries(fbAramLine, fbAramList[fa])) continue;
               if (functionWordMismatch(wordInfo.word, { text: fbAramList[fa] })) continue;
               result.primary = { text: fbAramList[fa], label: fbAramList[fa], count: 0, words: 1, fromAramaic: true };
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+              break;
+            }
+          }
+        }
+        // And for the Bavli's extra vocabulary, which the tractates need and
+        // a Tanach line must not see.
+        if (!result.primary && pass.line.length && !tanachBook(chunk) && !mtBook(chunk)) {
+          var fbBavliList = bavliRenderings(wordInfo.word);
+          if (fbBavliList) {
+            var fbBavliLine = pass.line[0].literal || pass.line[0].english || '';
+            for (var fbv = 0; fbv < fbBavliList.length; fbv++) {
+              if (!lineCarries(fbBavliLine, fbBavliList[fbv])) continue;
+              result.primary = { text: fbBavliList[fbv], label: fbBavliList[fbv], count: 0, words: fbBavliList[fbv].split(' ').length, fromStructural: true, fromBavli: true };
               result.listing = [result.primary];
               result.analysed = pass.line.slice(0, 1);
               break;

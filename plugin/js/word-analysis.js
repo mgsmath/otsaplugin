@@ -3816,6 +3816,16 @@
     'נמי': ['also', 'too'],
     'אלא': ['but', 'rather', 'except'],
     'אי': ['if'],
+    // Words whose first letters look like a prefix but are part of the word.
+    // ודאי was being read as אי with a ו and a ד in front of it, and answered
+    // "if" on Mishneh Torah lines; הלה as לה, and answered "it".
+    'ודאי': ['certainly', 'surely', 'definitely'],
+    'הלה': ['that', 'that one'],
+    'כדין': ['as required', 'as is proper', 'according to law'],
+    'האי': ['this'],
+    'דהאי': ['this'],
+    'כלה': ['finished', 'completed', 'bride'],
+    'מלה': ['circumcised'],
     'ליה': ['him', 'it'],
     'לה': ['her', 'it'],
     'ביה': ['it', 'him'],
@@ -3928,11 +3938,19 @@
     'אפלו': ['even'],
     'ואפלו': ['even'],
     'שהוא': ['that it is', 'which is', 'that he is'],
+    // Words that reached the table only through its prefix strip, where the
+    // stripped form was a different word: כשהוא read as שהוא ("which is" for
+    // "when it is"), כדין as דין ("rule"), לשלם as שלם ("paid" for "to pay"),
+    // למכר as מכר ("sold" for "to sell").
+    'כשהוא': ['when it is', 'when he is'],
+    'כדין': ['according to law', 'as the law requires', 'as required'],
+    'לשלם': ['to pay', 'pay'],
+    'למכר': ['to sell', 'sell'],
     'אם': ['if'],
     'טוב': ['good', 'well'],
     'מה': ['what'],
     'אינה': ['is not'],
-    'צריכה': ['requires', 'needs', 'must'],
+    'צריכה': ['unnecessarily', 'needed', 'requires', 'needs'],
     'צריכין': ['require', 'must', 'need'],
     'לאחריה': ['after it', 'afterwards'],
     'יעשה': ['does', 'performs', 'fulfill'],
@@ -4562,6 +4580,41 @@
               if (!lineCarries(fallbackLine, fallbackList[fb])) continue;
               if (functionWordMismatch(wordInfo.word, { text: fallbackList[fb] })) continue;
               result.primary = { text: fallbackList[fb], label: fallbackList[fb], count: 0, words: fallbackList[fb].split(' ').length, fromStructural: true };
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+              break;
+            }
+          }
+        }
+        // The same last look for the Mishneh Torah's formulaic vocabulary.
+        if (!result.primary && pass.line.length && mtBook(chunk)) {
+          var fbMtList = MT_STRUCTURAL[String(wordInfo.word)];
+          if (!fbMtList && String(wordInfo.word).length > 3 && 'ושהכל'.indexOf(String(wordInfo.word).charAt(0)) >= 0) {
+            fbMtList = MT_STRUCTURAL[String(wordInfo.word).slice(1)];
+          }
+          if (fbMtList) {
+            var fbMtLine = englishForLine(result.occurrences, opts.line);
+            var fbMtWords = ' ' + englishTokens(fbMtLine).join(' ') + ' ';
+            for (var fm = 0; fm < fbMtList.length; fm++) {
+              if (fbMtWords.indexOf(' ' + fbMtList[fm] + ' ') < 0) continue;
+              if (functionWordMismatch(wordInfo.word, { text: fbMtList[fm] })) continue;
+              result.primary = { text: fbMtList[fm], label: fbMtList[fm], count: 0, words: fbMtList[fm].split(' ').length, fromStructural: true, fromMishneh: true };
+              result.listing = [result.primary];
+              result.analysed = pass.line.slice(0, 1);
+              break;
+            }
+          }
+        }
+        // And for the Bavli's hand-checked grammar words.
+        if (!result.primary && pass.line.length) {
+          var fbAramList = aramaicRenderings(wordInfo.word);
+          if (fbAramList) {
+            var fbAramLine = pass.line[0].literal || pass.line[0].english || '';
+            var fbAramWords = ' ' + englishTokens(fbAramLine).join(' ') + ' ';
+            for (var fa = 0; fa < fbAramList.length; fa++) {
+              if (fbAramWords.indexOf(' ' + fbAramList[fa] + ' ') < 0) continue;
+              if (functionWordMismatch(wordInfo.word, { text: fbAramList[fa] })) continue;
+              result.primary = { text: fbAramList[fa], label: fbAramList[fa], count: 0, words: 1, fromAramaic: true };
               result.listing = [result.primary];
               result.analysed = pass.line.slice(0, 1);
               break;

@@ -3891,7 +3891,34 @@
     'הרביעי': ['fourth', 'the fourth'],
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
-    'לחוץ': ['outside', 'to the outside']  };
+    'לחוץ': ['outside', 'to the outside'],
+    'אבות': ["generative categories"],
+    'כיוצא': ["covered under"],
+    'מכלל': ["implied"],
+    'הדדי': ["simultaneously"],
+    'בהדי': ["simultaneously"],
+    'שדרכן': ["are wont to"],
+    'שנא': ["difference"],
+    'כהרי': ["similar to"],
+    'אב': ["generative category"],
+    'תולדה': ["derivative category"],
+    'המבעה': ["consumer"],
+    'עביד': ["performs"],
+    'עשאן': ["performed"],
+    'הא': ["that which"],
+    'והמפטם': ["compounds"],
+    'ישבע': ["swears"],
+    'שאין': ["does not", "doesn't"],
+  };
+
+  // Batch v1.1.66 (Bava Kamma + Keritot, the tractates the user asked for):
+  // שנא "difference" (לא שנא = "There is no difference"), כהרי "similar to",
+  // אב/אבות "generative category/categories", תולדה "derivative category",
+  // המבעה "consumer", עביד "performs", עשאן "performed", כיוצא "covered under",
+  // מכלל "implied", הדדי/בהדי "simultaneously" (the pair בהדי הדדי renders so),
+  // שדרכן "are wont to", הא "that which" (הא דתנן), והמפטם "compounds".
+  // Bava Kamma 57/134 -> 86/134, Keritot 123/191 -> 129/191 on an 8-segment
+  // sample, every added row judged against its own line.
 
   // The Tanach's structural words, hand-checked against the pack's own lines
   // (the Koren text of the five Chumashim). Every one of these is left blank by
@@ -3923,7 +3950,7 @@
     'עלה': ['burnt-offering', 'burnt offering', 'offering'],
     'על': ['on', 'upon', 'about', 'over'],
     'דבר': ['told', 'spoke', 'thing', 'matter', 'word'],
-    'ריח': ['fragrance', 'scent', 'smell', 'odor', 'savour', 'savor', 'pleasing odor']
+    'ריח': ['fragrance', 'scent', 'smell', 'odor', 'savour', 'savor', 'pleasing odor'],
   };
 
   // The Mishneh Torah's formulaic words. This translation says "It is an

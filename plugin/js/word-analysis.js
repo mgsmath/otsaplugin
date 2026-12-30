@@ -4370,6 +4370,9 @@
     'קרן': ['goring', 'horn', 'keren'],
     'קרנא': ['keren', 'goring', 'horn'],
     'שלוחי': ['sent out', 'being sent', 'messengers'],
+    'אבות': ['primary categories', 'primary category', 'fathers'],
+    'הנאה': ['pleasure', 'benefit', 'enjoyment'],
+    'אדם': ['person', 'man', 'people'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

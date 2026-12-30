@@ -3888,10 +3888,11 @@
     'תקנתא': ['ordinance', 'enactment', 'remedy'],
     'יהודה': ['Yehudah', 'Judah'],
     'ליום': ['for the day', 'to the day'],
-    'הרביעי': ['fourth', 'the fourth'],
+    'הרביעי': ['fourth', 'the fourth', "Wednesday"],
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'הכניסה': ["day of gathering"],
     'הבית': ["homeowner"],
     'חל': ["falls"],
     'ומוקפות': ["walled places"],
@@ -3922,6 +3923,11 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.69 (wider Bavli, second round): הכניסה "day of gathering"
+  // (כפרים מקדימין ליום הכניסה), הרביעי gains "Wednesday" beside "fourth"
+  // (בתולה נשאת ליום הרביעי = "A virgin is married on Wednesday").
+  // 12-tractate sample 630/928 -> 638/928.
 
   // Batch v1.1.68 (wider Bavli): הבית "homeowner" (בעל הבית), חל "falls"
   // (חל להיות ארבעה עשר בשני = "If the fourteenth falls on Monday"), ומוקפות

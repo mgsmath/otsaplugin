@@ -3878,7 +3878,16 @@
     'מבן': ['from the age of', 'from age'],
     'לכם': ['to you', 'for you', 'yours'],
     'אלהים': ['elohim', 'god', 'rulers', 'judges'],
-    'ההוא': ['that']
+    'ההוא': ['that'],
+    'למינה': ['of its kind', 'according to its kind', 'its kind', 'after its kind'],
+    'למינהם': ['of their kind', 'according to their kinds', 'their kind'],
+    'ישראל': ['israel', 'israelites', 'bnei yisroel'],
+    'נפש': ['soul', 'person', 'life'],
+    'מנחה': ['meal-offering', 'meal offering', 'offering', 'gift'],
+    'עלה': ['burnt-offering', 'burnt offering', 'offering'],
+    'על': ['on', 'upon', 'about', 'over'],
+    'דבר': ['thing', 'matter', 'word'],
+    'ריח': ['fragrance', 'scent', 'smell', 'odor', 'savour', 'savor', 'pleasing odor']
   };
 
   // The Mishneh Torah's formulaic words. This translation says "It is an

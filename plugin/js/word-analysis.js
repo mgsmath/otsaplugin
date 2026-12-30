@@ -3881,7 +3881,17 @@
     'שמע': ['shema'],
     'קאי': ['stands'],
     'ראיה': ['proof', 'evidence'],
-    'שיעלה': ['the rise of', 'rises']  };
+    'שיעלה': ['the rise of', 'rises'],
+    'בשבת': ['on the Sabbath', 'the Sabbath', 'on Shabbat'],
+    'היה': ['was', 'it was'],
+    'תני': ['we learned', 'taught', 'it was taught'],
+    'תקנתא': ['ordinance', 'enactment', 'remedy'],
+    'יהודה': ['Yehudah', 'Judah'],
+    'ליום': ['for the day', 'to the day'],
+    'הרביעי': ['fourth', 'the fourth'],
+    'שהן': ['that they are', 'they are'],
+    'רב': ['Rav', 'rabbi'],
+    'לחוץ': ['outside', 'to the outside']  };
 
   // The Tanach's structural words, hand-checked against the pack's own lines
   // (the Koren text of the five Chumashim). Every one of these is left blank by
@@ -4581,9 +4591,8 @@
         }
         if (mtList) {
           var lineMt = englishForLine(result.occurrences, opts.line);
-          var mtWords = ' ' + englishTokens(lineMt).join(' ') + ' ';
           for (var mt = 0; mt < mtList.length; mt++) {
-            if (mtWords.indexOf(' ' + mtList[mt] + ' ') < 0) continue;
+            if (!lineCarries(lineMt, mtList[mt])) continue;
             if (functionWordMismatch(wordInfo.word, { text: mtList[mt] })) continue;
             result.primary = { text: mtList[mt], label: mtList[mt], count: 0, words: mtList[mt].split(' ').length, fromStructural: true, fromMishneh: true };
             result.listing = [result.primary];

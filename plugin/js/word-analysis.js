@@ -4609,9 +4609,8 @@
         var aramList = aramaicRenderings(wordInfo.word);
         if (aramList) {
           var lineEnglishA = pass.line[0].literal || pass.line[0].english || '';
-          var lineWordsA = ' ' + englishTokens(lineEnglishA).join(' ') + ' ';
           for (var al = 0; al < aramList.length; al++) {
-            if (lineWordsA.indexOf(' ' + aramList[al] + ' ') < 0) continue;
+            if (!lineCarries(lineEnglishA, aramList[al])) continue;
             result.primary = { text: aramList[al], label: aramList[al], count: 0, words: 1, fromAramaic: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
@@ -4751,9 +4750,8 @@
           }
           if (fbMtList) {
             var fbMtLine = englishForLine(result.occurrences, opts.line);
-            var fbMtWords = ' ' + englishTokens(fbMtLine).join(' ') + ' ';
             for (var fm = 0; fm < fbMtList.length; fm++) {
-              if (fbMtWords.indexOf(' ' + fbMtList[fm] + ' ') < 0) continue;
+              if (!lineCarries(fbMtLine, fbMtList[fm])) continue;
               if (functionWordMismatch(wordInfo.word, { text: fbMtList[fm] })) continue;
               result.primary = { text: fbMtList[fm], label: fbMtList[fm], count: 0, words: fbMtList[fm].split(' ').length, fromStructural: true, fromMishneh: true };
               result.listing = [result.primary];
@@ -4767,9 +4765,8 @@
           var fbAramList = aramaicRenderings(wordInfo.word);
           if (fbAramList) {
             var fbAramLine = pass.line[0].literal || pass.line[0].english || '';
-            var fbAramWords = ' ' + englishTokens(fbAramLine).join(' ') + ' ';
             for (var fa = 0; fa < fbAramList.length; fa++) {
-              if (fbAramWords.indexOf(' ' + fbAramList[fa] + ' ') < 0) continue;
+              if (!lineCarries(fbAramLine, fbAramList[fa])) continue;
               if (functionWordMismatch(wordInfo.word, { text: fbAramList[fa] })) continue;
               result.primary = { text: fbAramList[fa], label: fbAramList[fa], count: 0, words: 1, fromAramaic: true };
               result.listing = [result.primary];

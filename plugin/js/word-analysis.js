@@ -3892,6 +3892,9 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'הבית': ["homeowner"],
+    'חל': ["falls"],
+    'ומוקפות': ["walled places"],
     'קרי': ["characterized as"],
     'מהן': ["some"],
     'תו': ["furthermore"],
@@ -3919,6 +3922,10 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.68 (wider Bavli): הבית "homeowner" (בעל הבית), חל "falls"
+  // (חל להיות ארבעה עשר בשני = "If the fourteenth falls on Monday"), ומוקפות
+  // "walled places" (ומוקפות חומה). 12-tractate sample 609/928 -> 630/928.
 
   // Batch v1.1.67: the same two tractates, one round further - הבא "has intercourse",
   // אחות "sister", הרי "characteristics" (לא הרי ... כהרי), בהן/שבהן "them", לילך "to move",

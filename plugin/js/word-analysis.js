@@ -3937,6 +3937,11 @@
     // למכר as מכר ("sold" for "to sell").
     // The commonest blanks of the Mishneh Torah sample, each with the rendering
     // this translation really uses (checked against its own lines).
+    // Batch v1.1.64: כל "whoever" (כל השומע = "Whoever hears"), חיב only in the
+    // phrase "under an/the obligation" (bare "obligation" fired on חובתו lines and
+    // was wrong), כלן "all" (כל הברכות כלן = "All blessings"), ואמר "told/telling",
+    // וכן "also", אף "although/even though", אינו "need not" (אינו צריך = "need not"),
+    // עליו "for which" (שמברכין עליו = "that for which it is recited").
     // The old-style English of the first books of the Mishneh Torah (Foundations,
     // Torah Study, Repentance, Prayer, Sabbath): "obliged", "mandatory",
     // "whenceonward", "thereafter" - none of which the earlier entries listed.
@@ -3974,8 +3979,8 @@
     'אכילה': ["eating"],
     'דברים': ["words", "things", "matters"],
     'ואינו': ["and it is not", "but it is not", "and he is not", "neither", "and is not"],
-    'אינו': ["is not", "he is not", "it is not"],
-    'חיב': ["obliged", "is obligated", "is liable", "must", "is required"],
+    'אינו': ["is not", "he is not", "it is not", "need not"],
+    'חיב': ["obliged", "is obligated", "is liable", "must", "is required", "under the obligation", "under an obligation"],
     'חייב': ["is obligated", "is liable", "must", "is required"],
     'חיבין': ["obliged", "are obligated", "are liable", "must"],
     'אלא': ["but", "rather", "except", "only", "unless", "however"],
@@ -4008,12 +4013,12 @@
     'אותה': ["it", "her"],
     'רבות': ["many", "numerous"],
     'מלין': ["circumcise", "circumcised"],
-    'ואמר': ["and said", "says", "said"],
-    'וכן': ["similarly", "and so", "likewise", "so", "thus"],
+    'ואמר': ["and said", "says", "said", "told", "and told", "telling"],
+    'וכן': ["similarly", "and so", "likewise", "so", "thus", "also", "so too"],
     'מי': ["whoever", "who", "anyone"],
     'בזה': ["in this", "with this", "regarding this", "thereby"],
     'הסת': ["sh'vuat hesset", "hesset", "sh'vuat heset", "heset"],
-    'אף': ["also", "even"],
+    'אף': ["also", "even", "although", "even though"],
     'בשבת': ["on the Sabbath", "the Sabbath"],
     'יצא': ["has fulfilled", "fulfilled", "fulfills", "left", "departs", "went out"],
     'יענה': ["responds", "respond", "answer"],
@@ -4054,7 +4059,7 @@
     'תורה': ["Torah", "the Torah"],
     'בכל': ["in all", "in every"],
     'לי': ["to me", "me", "for me"],
-    'עליו': ["on him", "about him", "upon him", "for it"],
+    'עליו': ["on him", "about him", "upon him", "for it", "for which"],
     'מעמידין': ["appoint", "establish"],
     'שלא': ["unless", "that not", "so that not", "lest"],
     'זה': ["this", "that"],
@@ -4137,7 +4142,7 @@
     'דבר': ["thing", "matter", "word", "something"],
     'טמא': ["impure", "unclean", "ritually impure"],
     'מתר': ["permitted", "allowed"],
-    'כל': ["all", "every", "any"],
+    'כל': ["all", "every", "any", "whoever"],
     'לכל': ["all", "to all", "for all"],
     'מעלה': ["chews", "brings up", "raises"],
     'מעלת': ["chews", "brings up"],
@@ -4248,6 +4253,7 @@
     'הבא': ["the next", "who comes", "the coming"],
     'מרדות': ["lashes", "flogging"],
     'לזה': ["to this", "this one"],
+    'כלן': ["all"],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

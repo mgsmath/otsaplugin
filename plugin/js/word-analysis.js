@@ -3892,6 +3892,8 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'יגף': ["gores"],
+    'חשיבא': ["significant"],
     'הכניסה': ["day of gathering"],
     'הבית': ["homeowner"],
     'חל': ["falls"],
@@ -3923,6 +3925,11 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.71 (Bava Kamma, chapters 1-2 on a 24-segment sample):
+  // יגף "gores" (כי יגף = "If an ox gores"), חשיבא "significant" (הך דהוה במשכן
+  // חשיבא = "that which was a significant labor in the Tabernacle").
+  // Bava Kamma 264/400 -> 268/400.
 
   // Batch v1.1.70 (Bava Kamma): אב gains "primary category" (Bava Kamma 1:9
   // "a labor that is its primary category", 2:1 "a Primary category can make

@@ -3937,6 +3937,10 @@
     // למכר as מכר ("sold" for "to sell").
     // The commonest blanks of the Mishneh Torah sample, each with the rendering
     // this translation really uses (checked against its own lines).
+    // Batch v1.1.65: the book names inside verse citations - ויקרא "Leviticus",
+    // שמות "Exodus", במדבר "Numbers", דברים "Deuteronomy" (the translation writes
+    // "(Leviticus 12:3)"), שנאמר "as it is written", מפי "from the Oral Tradition"
+    // (מפי השמועה). +36 on the first 30 books at 3 segs each, every row judged.
     // Batch v1.1.64: כל "whoever" (כל השומע = "Whoever hears"), חיב only in the
     // phrase "under an/the obligation" (bare "obligation" fired on חובתו lines and
     // was wrong), כלן "all" (כל הברכות כלן = "All blessings"), ואמר "told/telling",
@@ -3977,7 +3981,7 @@
     'ברכות': ["blessings"],
     'אכילת': ["eating"],
     'אכילה': ["eating"],
-    'דברים': ["words", "things", "matters"],
+    'דברים': ["words", "things", "matters", "Deuteronomy"],
     'ואינו': ["and it is not", "but it is not", "and he is not", "neither", "and is not"],
     'אינו': ["is not", "he is not", "it is not", "need not"],
     'חיב': ["obliged", "is obligated", "is liable", "must", "is required", "under the obligation", "under an obligation"],
@@ -4032,7 +4036,7 @@
     'בהן': ["in them", "them"],
     'שעשה': ["did repent", "that he did", "that he performed"],
     'תעשה': ["prohibitive", "do not", "do", "shall do", "perform", "you shall do"],
-    'שנאמר': ["saying", "as it is said", "for it is said", "as it says", "as it states", "as the verse states"],
+    'שנאמר': ["saying", "as it is said", "for it is said", "as it says", "as it states", "as the verse states", "as it is written", "as stated"],
     'תשובה': ["repentance", "return"],
     'לפי': ["according to", "in accordance with"],
     'אלו': ["these", "those"],
@@ -4189,7 +4193,7 @@
     'שומר': ["watchman", "bailee", "guardian"],
     'היה': ["was", "would be", "is"],
     'הכל': ["everything", "all", "the whole"],
-    'שמות': ["names"],
+    'שמות': ["names", "Exodus"],
     'סוף': ["end", "ultimately"],
     'מת': ["died", "dies", "dead"],
     'מיד': ["immediately", "from the hand of"],
@@ -4201,7 +4205,7 @@
     'הפקדון': ["the deposit", "the deposited item"],
     'פלוני': ["so-and-so"],
     'ועל': ["and on", "and about"],
-    'ויקרא': ["and he called", "he called"],
+    'ויקרא': ["and he called", "he called", "Leviticus"],
     'עבד': ["slave", "servant", "serves"],
     'תולדות': ["offspring", "descendants", "generations"],
     'שלם': ["paid", "complete", "intact", "whole"],
@@ -4254,6 +4258,8 @@
     'מרדות': ["lashes", "flogging"],
     'לזה': ["to this", "this one"],
     'כלן': ["all"],
+    'במדבר': ["Numbers"],
+    'מפי': ["from the Oral Tradition"],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

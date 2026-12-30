@@ -3892,6 +3892,9 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'פסולה': ["not valid"],
+    'מבוי': ["alley"],
+    'הכל': ["Everyone", "everyone"],
     'רגל': ["Trampling", "regel"],
     'מכליא': ["fully consumes"],
     'ממילא': ["by its own volition"],
@@ -3928,6 +3931,10 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.74 (wider Bavli, third round): פסולה "not valid" (סוכה ...
+  // פסולה = "is not valid"), מבוי "alley", הכל "Everyone" (הכל שוחטין =
+  // "Everyone slaughters"). 12-tractate sample 638/928 -> 645/928.
 
   // Batch v1.1.73 (Bava Kamma 3:6, 3:10): שנא gains "differentiate" - "we don't
   // differentiate between complete consumption and partial". 378/633 -> 386/633.

@@ -4059,6 +4059,19 @@
     'טמאה': ['impurity', 'impure', 'unclean'],
     'טמאת': ['impurity', 'impure', 'unclean'],
     'אינו': ['is not'],
+    // The offerings: Daily, Festival, Paschal, Sacrificial Procedure, Rendered
+    // Unfit, Things Forbidden on the Altar.
+    'הראיה': ['the pilgrimage offering', 'pilgrimage offering', 'the appearance offering'],
+    'חל': ['falls', 'occurs', 'applies'],
+    'מקטירין': ['offered on the altar', 'burned on the altar', 'burn'],
+    'להיות': ['to be', 'be'],
+    'ביום': ['on the day', 'on that day'],
+    'כשר': ['fit', 'valid', 'suitable'],
+    // The Temple, its vessels, admission, forbidden intercourse, human
+    // dispositions, tefillin.
+    'קדש': ['sanctuary', 'holy', 'consecrated'],
+    'אותם': ['them', 'those'],
+    'דעות': ['tendencies', 'opinions', 'views'],
     'תקנו': ['ordained', 'instituted', 'enacted'],
     'דרך': ['manner', 'way', 'by way of'],
     'ודרך': ['and manner', 'and way'],
@@ -4130,7 +4143,7 @@
     'בית': ['house', 'temple'],
     'מוסף': ['additional', 'musaf'],
     'מהן': ['from them', 'of them'],
-    'תמיד': ['always', 'constantly', 'daily'],
+    'תמיד': ['continuous offering', 'the continuous offering', 'always', 'constantly', 'daily'],
     'חמץ': ['leaven', 'hametz', 'leavened bread', 'leavened'],
     'מפני': ['because of', 'on account of', 'due to', 'before'],
     'מוציא': ['brings forth', 'takes out', 'removes'],

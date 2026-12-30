@@ -3906,15 +3906,15 @@
     'הבא': ["has intercourse", "has connection"],
     'אחות': ["sister"],
     'אבות': ["generative categories"],
-    'כיוצא': ["covered under"],
+    'כיוצא': ["covered under", "alike"],
     'מכלל': ["implied"],
     'הדדי': ["simultaneously"],
     'בהדי': ["simultaneously"],
     'שדרכן': ["are wont to"],
     'שנא': ["difference"],
     'כהרי': ["similar to"],
-    'אב': ["generative category"],
-    'תולדה': ["derivative category"],
+    'אב': ["generative category", "primary category"],
+    'תולדה': ["derivative category", "subcategory"],
     'המבעה': ["consumer"],
     'עביד': ["performs"],
     'עשאן': ["performed"],
@@ -3923,6 +3923,11 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.70 (Bava Kamma): אב gains "primary category" (Bava Kamma 1:9
+  // "a labor that is its primary category", 2:1 "a Primary category can make
+  // people and vessels impure") and כיוצא gains "alike" (תולדותיהן לאו כיוצא בהן
+  // = "the derivatives are not alike the original"). 12-seg sample 321 -> 326.
 
   // Batch v1.1.69 (wider Bavli, second round): הכניסה "day of gathering"
   // (כפרים מקדימין ליום הכניסה), הרביעי gains "Wednesday" beside "fourth"

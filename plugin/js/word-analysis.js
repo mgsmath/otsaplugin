@@ -3168,7 +3168,7 @@
       return -99;
     }
     var pos = Math.abs(i / Math.max(1, n - 1) - j / Math.max(1, m - 1));
-    s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.4 * pos;
+    s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.8 * pos;
     return s;
   }
 
@@ -3659,7 +3659,7 @@
         if (forms[w]) s = Math.max(s, -1.0) + 0.6;
         if (sensesSet[w]) s = Math.max(s, -1.5) + 0.4;
         var pos = Math.abs((i / Math.max(1, n - 1)) - (j / Math.max(1, m - 1)));
-        s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.4 * pos;
+        s += (pos <= WA.ASSIGN_WINDOW ? 1.0 : 0) - 0.8 * pos;
         // A grammar word's slot belongs to a grammar word: a content word may not
         // take it, and a particle whose gloss this line carries prefers it.
         if (ASSIGN_STOP[w] && !gloss) s = -99;
@@ -4547,7 +4547,7 @@
           }
         }
       }
-      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural && !result.primary.fromEflomal &&
+      if (result.primary && !result.selectedCandidate && !result.primary.fromLemma && !result.primary.fromStructural && !result.primary.fromEflomal && !result.primary.fromLexicon &&
           assignmentPrecisionBlocked(wordInfo.word, result.primary, pass.line.length ? pass.line[0] : null)) {
         result.primary = null;
       }

@@ -3892,6 +3892,9 @@
     'שהן': ['that they are', 'they are'],
     'רב': ['Rav', 'rabbi'],
     'לחוץ': ['outside', 'to the outside'],
+    'רגל': ["Trampling", "regel"],
+    'מכליא': ["fully consumes"],
+    'ממילא': ["by its own volition"],
     'יגף': ["gores"],
     'חשיבא': ["significant"],
     'הכניסה': ["day of gathering"],
@@ -3925,6 +3928,11 @@
     'ישבע': ["swears"],
     'שאין': ["does not", "doesn't"],
   };
+
+  // Batch v1.1.72 (Bava Kamma, chapters 2-3 on a 40-segment sample):
+  // רגל/הרגל "Trampling" where the translation names the category and "regel"
+  // where it transliterates it, מכליא "fully consumes" (מכליא קרנא), ממילא
+  // "by its own volition" (הא דאזיל ממילא). 362/633 -> 378/633.
 
   // Batch v1.1.71 (Bava Kamma, chapters 1-2 on a 24-segment sample):
   // יגף "gores" (כי יגף = "If an ox gores"), חשיבא "significant" (הך דהוה במשכן

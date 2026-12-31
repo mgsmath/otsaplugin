@@ -4160,6 +4160,14 @@
     'עליו': ["on him", "about him", "upon him", "for it", "for which"],
     'מעמידין': ["appoint", "establish"],
     'שלא': ["unless", "that not", "so that not", "lest"],
+    'גרה': ["cud", "chews the cud", "chew the cud"],
+    'מעלת': ["brings up", "bring up", "raises"],
+    'פי': ["mouth", "by"],
+    'כמין': ["resembles", "like", "as"],
+    'מביתו': ["from his home", "from his house", "his home", "his house"],
+    'שתבוא': ["come", "comes", "that comes"],
+    'גוזרין': ["decree", "decreeing"],
+    'שמתענין': ["fast", "that we fast"],
     'זה': ["this", "that"],
     'עלי': ["on me", "to me", "me"],
     'אין': ["there is not", "there is no", "no"],
@@ -4390,6 +4398,7 @@
     'תקנתא': ['ordinance', 'enactment', 'decree'],
     'מעשר': ['tithe', 'tenth'],
     'ורחבו': ['and its width', 'width', 'wide'],
+    'שנהגו': ['customary', 'accustomed', 'the custom'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

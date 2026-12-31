@@ -4460,6 +4460,11 @@
     'שהשכחה': ["has forgotten", "forgotten"],
     'שקצר': ["reaps", "harvests"],
     'נפל': ["stillborn"],
+    // Batch v1.1.94: Hiring, Marriage and Vessels.
+    'העשויין': ["made", "that are made"],
+    'רצה': ["wanted", "wants", "desires", "wishes"],
+    'קדושין': ["marriage", "betrothal"],
+    'שמסר': ["entrusted", "handed over"],
     'מפי': ["from the Oral Tradition"],
   };
 

@@ -4533,6 +4533,16 @@
     'המור': ["musk"],
     'והקנמון': ["cinnamon"],
     'והקדה': ["costus"],
+    // Batch v1.1.103: one who injures a person or property, borrowing and deposit.
+    'החובל': ["injures", "injure"],
+    'בחברו': ["his friend", "his neighbor"],
+    'ורפוי': ["healing"],
+    'ושבת': ["loss of work"],
+    'היפה': ["the best", "best"],
+    'המזיקין': ["damagers", "damages"],
+    'משתלמים': ["are paid", "paid"],
+    'שבנכסיו': ["of his property", "his property"],
+    'רעהו': ["a colleague", "his colleague", "colleague"],
   };
 
   /**

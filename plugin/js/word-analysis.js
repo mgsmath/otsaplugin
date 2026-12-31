@@ -4404,6 +4404,20 @@
     'ומדיחו': ["washed", "and washes it"],
     'ומולחו': ["salted", "and salts it"],
     'בקר': ["cattle", "oxen"],
+    // Batch v1.1.89: the Oaths chapter, whose line prints the rendering
+    // ("sh'vuat bitui", "sh'vuat shav", "no one has a doubt", "in his possession").
+    'בטוי': ["bitui"],
+    'שוא': ["shav", "in vain"],
+    'תשבע': ["will take an oath", "shall swear"],
+    'נחלקת': ["subdivides", "is divided"],
+    'ספק': ["doubt"],
+    'רצופים': ["consecutive"],
+    'שקר': ["a false oath", "falsely"],
+    'תכחשו': ["deny", "denies"],
+    'בידו': ["in his possession"],
+    'שיתענה': ["that he would fast", "fast"],
+    'תשא': ["shall take", "take"],
+    'שכפר': ["he denies", "denies"],
     'מפי': ["from the Oral Tradition"],
   };
 

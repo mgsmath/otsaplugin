@@ -4437,6 +4437,16 @@
     'איני': ["I do not know"],
     'הרגו': ["killed", "they killed"],
     'העידו': ["testify", "they testified"],
+    // Batch v1.1.92: Robbery and Lost Property.
+    'פרוטה': ["p'rutah"],
+    'דמיה': ["its value", "the value"],
+    'שוות': ["worth"],
+    'שהחזיר': ["returns", "returned", "that he returned"],
+    'השבת': ["returning", "the return"],
+    'והשיב': ["and he shall return", "shall return"],
+    'לוקין': ["lashes"],
+    'נותן': ["pays", "pay"],
+    'עצמה': ["itself"],
     'מפי': ["from the Oral Tradition"],
   };
 

@@ -2428,6 +2428,28 @@
     return false;
   }
 
+  /**
+   * A table entry can list several renderings of the same word ("wanted",
+   * "wants", "desires"). The line may use only one of them, and the loose
+   * family match would otherwise settle on whichever came first, showing a
+   * tense the line does not use. Put the renderings the line prints verbatim
+   * at the front; the family match still decides when none is exact, so this
+   * can reorder the answer but never add or remove one.
+   */
+  function preferExactForm(list, lineText) {
+    if (!list || list.length < 2 || !lineText) return list;
+    var toks = englishTokens(lineText);
+    if (!toks.length) return list;
+    var flat = ' ' + toks.join(' ') + ' ';
+    var exact = [], rest = [];
+    for (var i = 0; i < list.length; i++) {
+      var f = String(list[i] || '').toLowerCase().trim();
+      if (f && flat.indexOf(' ' + f + ' ') >= 0) exact.push(list[i]);
+      else rest.push(list[i]);
+    }
+    return exact.length ? exact.concat(rest) : list;
+  }
+
   function association(chunk, token, word) {
     var cache = segmentsOf(chunk);
     var mine = cache.tokens[token] || [];
@@ -4465,6 +4487,12 @@
     'רצה': ["wanted", "wants", "desires", "wishes"],
     'קדושין': ["marriage", "betrothal"],
     'שמסר': ["entrusted", "handed over"],
+    // Batch v1.1.95: Levirate Marriage and Nazariteship.
+    'החליצה': ["chalitzah"],
+    'היבום': ["yibbum"],
+    'פוטר': ["frees", "exempts"],
+    'פרע': ["grow", "let grow"],
+    'אהיה': ["I will be"],
     'מפי': ["from the Oral Tradition"],
   };
 
@@ -4753,7 +4781,8 @@
       // and only with a rendering this line actually uses - the same rule the
       // Aramaic table and the lexicon obey. The statistics never reach them.
       if (!result.primary && pass.line.length && tanachBook(chunk)) {
-        var structuralList = structuralRenderings(wordInfo.word);
+        var structuralList = preferExactForm(structuralRenderings(wordInfo.word),
+          pass.line[0].literal || pass.line[0].english || '');
         if (structuralList) {
           var lineStructural = pass.line[0].literal || pass.line[0].english || '';
           for (var sr = 0; sr < structuralList.length; sr++) {
@@ -4809,8 +4838,9 @@
         if (!mtList && wordInfo.word && String(wordInfo.word).length > 3 && 'ושהכל'.indexOf(String(wordInfo.word).charAt(0)) >= 0) {
           mtList = MT_STRUCTURAL[String(wordInfo.word).slice(1)];
         }
+        var lineMt = englishForLine(result.occurrences, opts.line);
+        mtList = preferExactForm(mtList, lineMt);
         if (mtList) {
-          var lineMt = englishForLine(result.occurrences, opts.line);
           for (var mt = 0; mt < mtList.length; mt++) {
             if (!lineCarries(lineMt, mtList[mt])) continue;
             if (functionWordMismatch(wordInfo.word, { text: mtList[mt] })) continue;
@@ -4826,7 +4856,8 @@
       // lexicon below obeys, and the reason these answers cannot invent a word
       // the reader cannot find in the translation.
       if (!result.primary && pass.line.length) {
-        var aramList = aramaicRenderings(wordInfo.word);
+        var aramList = preferExactForm(aramaicRenderings(wordInfo.word),
+          pass.line[0].literal || pass.line[0].english || '');
         if (aramList) {
           var lineEnglishA = pass.line[0].literal || pass.line[0].english || '';
           for (var al = 0; al < aramList.length; al++) {
@@ -4841,7 +4872,8 @@
       // The Bavli's extra vocabulary: the tractates' own forms, answered the
       // same way - only with a rendering this line actually carries.
       if (!result.primary && pass.line.length && !tanachBook(chunk) && !mtBook(chunk)) {
-        var bavliList = bavliRenderings(wordInfo.word);
+        var bavliList = preferExactForm(bavliRenderings(wordInfo.word),
+          pass.line[0].literal || pass.line[0].english || '');
         if (bavliList) {
           var lineBavli = pass.line[0].literal || pass.line[0].english || '';
           for (var bv = 0; bv < bavliList.length; bv++) {

@@ -4447,6 +4447,13 @@
     'לוקין': ["lashes"],
     'נותן': ["pays", "pay"],
     'עצמה': ["itself"],
+    // Batch v1.1.92b: Sales and Slaves.
+    'השטר': ["the deed", "deed of sale"],
+    'המקח': ["the purchase", "purchase"],
+    'התנה': ["makes the stipulation", "stipulates", "made a condition"],
+    'הדמים': ["the money"],
+    'אקנה': ["I will acquire"],
+    'בפרך': ["excruciating labor", "with excruciating labor"],
     'מפי': ["from the Oral Tradition"],
   };
 

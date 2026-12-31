@@ -4493,6 +4493,9 @@
     'פוטר': ["frees", "exempts"],
     'פרע': ["grow", "let grow"],
     'אהיה': ["I will be"],
+    // Batch v1.1.96: Murderer and Kings.
+    'ממיתין': ["put to death", "put him to death"],
+    'המלכות': ["the monarchy", "monarchy"],
     'מפי': ["from the Oral Tradition"],
   };
 

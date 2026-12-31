@@ -4151,12 +4151,12 @@
     'שעשה': ["did repent", "that he did", "that he performed"],
     'תעשה': ["prohibitive", "do not", "do", "shall do", "perform", "you shall do"],
     'שנאמר': ["saying", "as it is said", "for it is said", "as it says", "as it states", "as the verse states", "as it is written", "as stated"],
-    'תשובה': ["repentance", "return"],
+    'תשובה': ["repent", "repents", "repentance", "return"],
     'לפי': ["according to", "in accordance with"],
     'אלו': ["these", "those"],
     'בית': ["house", "the house", "temple", "court", "the court"],
     'למדו': ["teach", "teaches"],
-    'בזדון': ["wilfully", "intentionally", "deliberately"],
+    'בזדון': ["presumptuously", "presumptuous", "wilfully", "intentionally", "deliberately"],
     'טהורה': ["kosher", "pure", "clean", "ritually pure"],
     'אמורים': ["spoken of", "mentioned", "stated"],
     'למעלה': ["above", "upward"],
@@ -4495,7 +4495,7 @@
     // Batch v1.1.98: the sin-offering chapter.
     'ברשות': ["with license"],
     'שגג': ["inadvertently", "inadvertent"],
-    'בשגגה': ["inadvertently"],
+    'בשגגה': ["inadvertently", "erroneously"],
     'קבועה': ["fixed"],
     'מעשה': ["a deed", "deed"],
     // Batch v1.1.99: the festival offering and the incomplete-atonement offerings.
@@ -4543,6 +4543,11 @@
     'משתלמים': ["are paid", "paid"],
     'שבנכסיו': ["of his property", "his property"],
     'רעהו': ["a colleague", "his colleague", "colleague"],
+    // Batch v1.1.104: repentance and the plaintiff's claim.
+    'האל': ["God"],
+    'הודה': ["acknowledges", "acknowledged", "acknowledge"],
+    'כפר': ["denies", "deny", "denied"],
+    'יאמר': ["says", "say"],
   };
 
   /**

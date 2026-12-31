@@ -4385,6 +4385,25 @@
     'לזה': ["to this", "this one"],
     'כלן': ["all"],
     'במדבר': ["Numbers"],
+    // Batch v1.1.88: Ritual Slaughter, whose line prints the rendering itself
+    // ("to slaughter", "in its death throes", "salted ... washed", "the fowl").
+    'שישחט': ["to slaughter", "that he slaughter", "he should slaughter"],
+    'שירצה': ["desires", "who desires", "wishes"],
+    'יאכל': ["partake", "shall eat", "will eat"],
+    'לאכל': ["to partake", "to eat"],
+    'מבקרך': ["your cattle"],
+    'ומצאנך': ["and your sheep", "your sheep"],
+    'הצבי': ["the deer", "a deer"],
+    'עוף': ["fowl", "bird"],
+    'העוף': ["the fowl", "the bird"],
+    'ושפך': ["shed", "and shed", "poured out"],
+    'ששפיכת': ["shedding", "that shedding"],
+    'יצוד': ["will snare", "that will snare"],
+    'ציד': ["prey"],
+    'מפרכסת': ["in its death throes", "convulsing"],
+    'ומדיחו': ["washed", "and washes it"],
+    'ומולחו': ["salted", "and salts it"],
+    'בקר': ["cattle", "oxen"],
     'מפי': ["from the Oral Tradition"],
   };
 

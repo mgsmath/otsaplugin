@@ -4425,6 +4425,18 @@
     'פתחו': ["his opening", "opening"],
     'זריעת': ["to sow", "sowing"],
     'לקנות': ["to purchase", "to buy"],
+    // Batch v1.1.91: Theft and Testimony.
+    'ממון': ["property"],
+    'הגונב': ["steals", "the one who steals"],
+    'השה': ["a sheep", "sheep"],
+    'שהעידו': ["testify", "that they testified"],
+    'שואלין': ["ask", "they ask"],
+    'בבדיקות': ["examinations", "in examinations"],
+    'חקירות': ["interrogatories", "interrogations"],
+    'המעשה': ["the action done"],
+    'איני': ["I do not know"],
+    'הרגו': ["killed", "they killed"],
+    'העידו': ["testify", "they testified"],
     'מפי': ["from the Oral Tradition"],
   };
 

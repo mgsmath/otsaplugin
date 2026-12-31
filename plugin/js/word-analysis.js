@@ -4454,6 +4454,12 @@
     'הדמים': ["the money"],
     'אקנה': ["I will acquire"],
     'בפרך': ["excruciating labor", "with excruciating labor"],
+    // Batch v1.1.93: Gifts to the Poor and Mourning.
+    'שמניח': ["he should leave", "leave"],
+    'פאה': ["the edge of the field", "edge of the field"],
+    'שהשכחה': ["has forgotten", "forgotten"],
+    'שקצר': ["reaps", "harvests"],
+    'נפל': ["stillborn"],
     'מפי': ["from the Oral Tradition"],
   };
 

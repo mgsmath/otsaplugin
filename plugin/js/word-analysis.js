@@ -4377,6 +4377,10 @@
     'בשבת': ['week', 'on Shabbat', 'Shabbat', 'Sabbath'],
     'משכים': ['go early', 'goes early', 'rise early', 'early'],
     'שקדו': ['assiduous', 'diligent', 'were assiduous'],
+    'דיני': ['cases', 'laws', 'judgments'],
+    'גזילות': ['theft', 'robbery'],
+    'ארבעה': ['four'],
+    'תשלומי': ['payments', 'payment'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

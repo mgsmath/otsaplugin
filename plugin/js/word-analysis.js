@@ -4173,6 +4173,11 @@
     'הגט': ["get", "bill of divorce", "divorce"],
     'בכתב': ["in writing", "written", "writing"],
     'חיה': ["game", "wild animal", "beast"],
+    'שאל': ["borrows", "borrowed", "borrow"],
+    'ששאל': ["that he borrowed", "who borrowed", "borrowed"],
+    'זרעים': ["seeds", "species"],
+    'המרכיב': ["grafts", "one who grafts", "grafts trees"],
+    'גובין': ["collect", "collects", "collecting"],
     'זה': ["this", "that"],
     'עלי': ["on me", "to me", "me"],
     'אין': ["there is not", "there is no", "no"],
@@ -4260,7 +4265,11 @@
     'שנתכון': ["was intended", "that was intended"],
     'שהרי': ["since", "for", "as"],
     'כתב': ["wrote", "writes", "written"],
-    'וחיה': ["and lives", "shall live", "live"],
+    // וְחָיָה ("and he shall live") and וְחַיָּה ("and a wild animal") share this
+    // unpointed form, and the bare "live" was matching the line's "living
+    // thing" by family, answering a negation-of-meaning in Forbidden Foods 1:1.
+    // Only the phrase renderings stand, which "living thing" cannot satisfy.
+    'וחיה': ["and lives", "shall live", "shall he live", "live by"],
     'ספר': ["book", "scroll", "scribe"],
     'מצא': ["found", "finds"],
     'מין': ["kind", "species", "type"],

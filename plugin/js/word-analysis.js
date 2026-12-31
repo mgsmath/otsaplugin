@@ -4496,6 +4496,10 @@
     // Batch v1.1.96: Murderer and Kings.
     'ממיתין': ["put to death", "put him to death"],
     'המלכות': ["the monarchy", "monarchy"],
+    // Batch v1.1.97: the Sanhedrin chapter (Rebels).
+    'הראשונים': ["the original", "original"],
+    'תקנה': ["edict", "an edict"],
+    'טעם': ["rationale", "reason"],
     'מפי': ["from the Oral Tradition"],
   };
 

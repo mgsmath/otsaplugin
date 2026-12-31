@@ -4386,6 +4386,10 @@
     'עלה': ['rise', 'risen', 'goes up'],
     'הקטר': ['burning', 'to burn', 'burn'],
     'ואברים': ['parts', 'limbs'],
+    'תני': ['teaches', 'taught', 'it was taught'],
+    'תקנתא': ['ordinance', 'enactment', 'decree'],
+    'מעשר': ['tithe', 'tenth'],
+    'ורחבו': ['and its width', 'width', 'wide'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

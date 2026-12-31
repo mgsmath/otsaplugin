@@ -4418,6 +4418,13 @@
     'שיתענה': ["that he would fast", "fast"],
     'תשא': ["shall take", "take"],
     'שכפר': ["he denies", "denies"],
+    // Batch v1.1.90: the Neighbors chapter (division of shared property).
+    // חלוקה and בית already have keys in this table and are left alone.
+    'לכף': ["to compel", "compel"],
+    'כופה': ["compel", "compels"],
+    'פתחו': ["his opening", "opening"],
+    'זריעת': ["to sow", "sowing"],
+    'לקנות': ["to purchase", "to buy"],
     'מפי': ["from the Oral Tradition"],
   };
 

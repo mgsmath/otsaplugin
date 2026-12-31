@@ -2555,12 +2555,12 @@
     if (!want.length) return text;
     var i, j;
     if (want.length === 1) {
-      var fam = family(want[0]);
-      for (i = 0; i < toks.length; i++) if (family(toks[i]) === fam) return toks[i];
+      var fam = famOf(want[0]);
+      for (i = 0; i < toks.length; i++) if (famOf(toks[i]) === fam) return toks[i];
       return text;
     }
     for (i = 0; i + want.length <= toks.length; i++) {
-      for (j = 0; j < want.length; j++) if (family(toks[i + j]) !== family(want[j])) break;
+      for (j = 0; j < want.length; j++) if (famOf(toks[i + j]) !== famOf(want[j])) break;
       if (j === want.length) return toks.slice(i, i + want.length).join(' ');
     }
     return text;

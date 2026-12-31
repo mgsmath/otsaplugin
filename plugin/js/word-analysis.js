@@ -4506,6 +4506,16 @@
     'בשגגה': ["inadvertently"],
     'קבועה': ["fixed"],
     'מעשה': ["a deed", "deed"],
+    // Batch v1.1.99: the festival offering and the incomplete-atonement offerings.
+    'חגיגה': ["festive offering", "the festive offering"],
+    'תולין': ["we attribute", "attribute"],
+    'לידות': ["births", "childbirths"],
+    'זוב': ["zivah", "discharge"],
+    // Batch v1.1.99b: the Day of Atonement service.
+    'זהב': ["golden", "gold"],
+    'כהן': ["priest", "the priest"],
+    'לבן': ["white"],
+    'ופושט': ["removing", "removes"],
     'מפי': ["from the Oral Tradition"],
   };
 

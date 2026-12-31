@@ -4509,6 +4509,24 @@
     'לבן': ["white"],
     'ופושט': ["removing", "removes"],
     'מפי': ["from the Oral Tradition"],
+    // Batch v1.2.01: sacrificial procedure, diverse species, firstlings, tithes.
+    'מינים': ["species", "types", "type"],
+    'שלמים': ["peace-offerings", "peace offerings", "peace-offering"],
+    'שלמי': ["peace offerings", "peace-offerings"],
+    'כבשים': ["sheep"],
+    'התנופה': ["waved", "wave offering"],
+    'מקריבין': ["offers", "offer"],
+    'המחפה': ["covers", "cover"],
+    'וחפה': ["covered", "covers"],
+    'בעפר': ["with dirt", "dirt", "dust", "earth"],
+    'בכלי': ["with an instrument", "instrument", "vessel", "utensil"],
+    'בעציץ': ["planter"],
+    'פטר': ["first issue", "first issues"],
+    'באדם': ["among humans", "in humans"],
+    'נפדים': ["redeemed", "redeem"],
+    'ופדיונם': ["the redemption", "redemption"],
+    'טרפות': ["treifot"],
+    'הנשאר': ["remaining"],
   };
 
   /**

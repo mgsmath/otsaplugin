@@ -413,6 +413,40 @@
    * The forms of one English word count as one: wash, washes, washed, washing.
    * A crude stem, only ever used to compare words, never shown.
    */
+  // Irregular English forms, so the line's own wording can be matched by the
+  // word it belongs to: the gate compares families, and suffix stripping alone
+  // leaves "went" in a family of its own, far from "go". Inflection only.
+  var IRREGULAR = {
+    went: 'go', gone: 'go', goes: 'go', did: 'do', done: 'do', does: 'do',
+    said: 'say', says: 'say', made: 'make', took: 'take', taken: 'take', came: 'come',
+    saw: 'see', seen: 'see', gave: 'give', given: 'give', knew: 'know', known: 'know',
+    thought: 'think', brought: 'bring', bought: 'buy', found: 'find', told: 'tell', became: 'become',
+    left: 'leave', felt: 'feel', kept: 'keep', held: 'hold', stood: 'stand', sent: 'send',
+    built: 'build', spent: 'spend', sold: 'sell', taught: 'teach', caught: 'catch', fought: 'fight',
+    sought: 'seek', began: 'begin', begun: 'begin', drank: 'drink', drunk: 'drink', ate: 'eat',
+    eaten: 'eat', fell: 'fall', fallen: 'fall', flew: 'fly', flown: 'fly', forgot: 'forget',
+    forgotten: 'forget', got: 'get', gotten: 'get', grew: 'grow', grown: 'grow', heard: 'hear',
+    hid: 'hide', hidden: 'hide', laid: 'lay', led: 'lead', lent: 'lend', lay: 'lie',
+    lain: 'lie', lost: 'lose', meant: 'mean', met: 'meet', paid: 'pay', rode: 'ride',
+    ridden: 'ride', rose: 'rise', risen: 'rise', ran: 'run', sank: 'sink', sunk: 'sink',
+    sat: 'sit', slept: 'sleep', spoke: 'speak', spoken: 'speak', stole: 'steal', stolen: 'steal',
+    struck: 'strike', swore: 'swear', sworn: 'swear', swam: 'swim', threw: 'throw', thrown: 'throw',
+    understood: 'understand', woke: 'wake', woken: 'wake', wore: 'wear', worn: 'wear', won: 'win',
+    wrote: 'write', written: 'write', burned: 'burn', burnt: 'burn', dwelt: 'dwell', slew: 'slay',
+    slain: 'slay', smote: 'smite', smitten: 'smite', beheld: 'behold', forbade: 'forbid', forbidden: 'forbid',
+    arose: 'arise', arisen: 'arise', bore: 'bear', borne: 'bear', born: 'bear', begot: 'beget',
+    begotten: 'beget', drew: 'draw', drawn: 'draw', fled: 'flee', fed: 'feed', wept: 'weep',
+    swept: 'sweep', hung: 'hang', dug: 'dig', clung: 'cling', stung: 'sting', sang: 'sing',
+    sung: 'sing', shrank: 'shrink', trod: 'tread', trodden: 'tread', wove: 'weave', woven: 'weave',
+    ground: 'grind', bound: 'bind', wound: 'wind', clave: 'cleave', clove: 'cleave', cleft: 'cleave',
+    shore: 'shear', shorn: 'shear', is: 'be', are: 'be', was: 'be', were: 'be',
+    been: 'be', am: 'be', has: 'have', had: 'have', having: 'have', men: 'man',
+    women: 'woman', children: 'child', feet: 'foot', teeth: 'tooth', mice: 'mouse', geese: 'goose',
+    oxen: 'ox', brethren: 'brother', brothers: 'brother', lives: 'life', wives: 'wife', knives: 'knife',
+    leaves: 'leaf', thieves: 'thief', loaves: 'loaf', calves: 'calf', halves: 'half', sheaves: 'sheaf',
+    staves: 'staff', selves: 'self', elders: 'elder',
+  };
+
   function family(word) {
     if (word.length <= 3 || STOPWORDS[word]) return word;
     var key = 'k' + word;
@@ -2412,18 +2446,25 @@
    * and a line writes an inflected one ("damage", "paid"). A multi-word
    * rendering must still appear whole.
    */
+  /** A word's family, with the irregular English forms folded in (went/go). */
+  function famOf(word) {
+    return IRREGULAR[word] || family(word);
+  }
+
   function lineCarries(lineText, form) {
     var toks = englishTokens(lineText);
     if (!toks.length) return true;
     var want = String(form || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!want.length) return false;
     if (want.length > 1) {
-      return (' ' + toks.join(' ') + ' ').indexOf(' ' + want.join(' ') + ' ') >= 0;
+      var wantFam = want.map(famOf).join(' ');
+      if ((' ' + toks.join(' ') + ' ').indexOf(' ' + want.join(' ') + ' ') >= 0) return true;
+      return (' ' + toks.map(famOf).join(' ') + ' ').indexOf(' ' + wantFam + ' ') >= 0;
     }
-    var fam = family(want[0]);
+    var fam = famOf(want[0]);
     var flat = comparativeStem(want[0]);
     for (var i = 0; i < toks.length; i++) {
-      if (family(toks[i]) === fam || comparativeStem(toks[i]) === flat) return true;
+      if (famOf(toks[i]) === fam || comparativeStem(toks[i]) === flat) return true;
     }
     return false;
   }
@@ -2448,6 +2489,81 @@
       else rest.push(list[i]);
     }
     return exact.length ? exact.concat(rest) : list;
+  }
+
+  /**
+   * The line's own wording of an answer. A table may list "says" while the line
+   * prints "said"; the reader must be able to find the answer in the line, so
+   * when the chosen rendering is not printed verbatim but a word of the same
+   * family is, that word is shown instead. It never invents a word: it only
+   * swaps in one the line already has.
+   */
+  /**
+   * Of the renderings a line already carries, the one nearest where this word
+   * sits in the Hebrew. A table lists several senses; the line uses one of them
+   * at one place, and the place says which. Without this the first listed
+   * sense wins wherever it appears anywhere in the line.
+   */
+  function pickRendering(list, lineText, hebrewLine, word) {
+    if (!list || !list.length) return null;
+    var passing = [], i;
+    for (i = 0; i < list.length; i++) {
+      if (!lineCarries(lineText, list[i])) continue;
+      if (functionWordMismatch(word, { text: list[i] })) continue;
+      passing.push(list[i]);
+    }
+    if (!passing.length) return null;
+    if (passing.length === 1) return passing[0];
+    // A rendering the line prints word for word beats any guess about place or
+    // length: that is the reader's own wording.
+    var flatLine = ' ' + englishTokens(lineText).join(' ') + ' ';
+    for (i = 0; i < passing.length; i++) {
+      if (flatLine.indexOf(' ' + String(passing[i]).toLowerCase() + ' ') >= 0) return passing[i];
+    }
+    var toks = NS.hebrewTokens(hebrewLine || '');
+    var idx = -1;
+    for (i = 0; i < toks.length; i++) if (toks[i] === word) { idx = i; break; }
+    if (idx < 0 || toks.length < 2) return passing[0];
+    var want = idx / (toks.length - 1);
+    var ph = phrasesOf(lineText);
+    // The more of the phrase a rendering covers, the more specific it is: a
+    // three-word rendering that the line prints is that phrase, not the bare
+    // verb inside it. Length first, then the place it sits.
+    var best = passing[0], bestLen = 0, bestD = 9;
+    for (i = 0; i < passing.length; i++) {
+      var words = String(passing[i]).toLowerCase().split(/\s+/).filter(Boolean);
+      var key = words.map(family).join(' ');
+      var at = ph[key] ? ph[key].at : 0.5;
+      var d = Math.abs(at - want);
+      if (words.length > bestLen || (words.length === bestLen && d < bestD - 1e-9)) {
+        bestLen = words.length;
+        bestD = d;
+        best = passing[i];
+      }
+    }
+    return best;
+  }
+
+  function lineForm(text, lineText) {
+    var toks = englishTokens(lineText);
+    if (!toks.length) return text;
+    var flat = ' ' + toks.join(' ') + ' ';
+    var low = String(text || '').toLowerCase();
+    if (!low) return text;
+    if (flat.indexOf(' ' + low + ' ') >= 0) return text;
+    var want = low.split(/\s+/).filter(Boolean);
+    if (!want.length) return text;
+    var i, j;
+    if (want.length === 1) {
+      var fam = family(want[0]);
+      for (i = 0; i < toks.length; i++) if (family(toks[i]) === fam) return toks[i];
+      return text;
+    }
+    for (i = 0; i + want.length <= toks.length; i++) {
+      for (j = 0; j < want.length; j++) if (family(toks[i + j]) !== family(want[j])) break;
+      if (j === want.length) return toks.slice(i, i + want.length).join(' ');
+    }
+    return text;
   }
 
   function association(chunk, token, word) {
@@ -4839,13 +4955,11 @@
           pass.line[0].literal || pass.line[0].english || '');
         if (structuralList) {
           var lineStructural = pass.line[0].literal || pass.line[0].english || '';
-          for (var sr = 0; sr < structuralList.length; sr++) {
-            if (!lineCarries(lineStructural, structuralList[sr])) continue;
-            if (functionWordMismatch(wordInfo.word, { text: structuralList[sr] })) continue;
-            result.primary = { text: structuralList[sr], label: structuralList[sr], count: 0, words: structuralList[sr].split(' ').length, fromStructural: true };
+          var pickedStructural = pickRendering(structuralList, lineStructural, opts.line, wordInfo.word);
+          if (pickedStructural) {
+            result.primary = { text: pickedStructural, label: pickedStructural, count: 0, words: pickedStructural.split(' ').length, fromStructural: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
-            break;
           }
         }
       }
@@ -4895,13 +5009,11 @@
         var lineMt = englishForLine(result.occurrences, opts.line);
         mtList = preferExactForm(mtList, lineMt);
         if (mtList) {
-          for (var mt = 0; mt < mtList.length; mt++) {
-            if (!lineCarries(lineMt, mtList[mt])) continue;
-            if (functionWordMismatch(wordInfo.word, { text: mtList[mt] })) continue;
-            result.primary = { text: mtList[mt], label: mtList[mt], count: 0, words: mtList[mt].split(' ').length, fromStructural: true, fromMishneh: true };
+          var pickedMt = pickRendering(mtList, lineMt, opts.line, wordInfo.word);
+          if (pickedMt) {
+            result.primary = { text: pickedMt, label: pickedMt, count: 0, words: pickedMt.split(' ').length, fromStructural: true, fromMishneh: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
-            break;
           }
         }
       }
@@ -5110,6 +5222,15 @@
               break;
             }
           }
+        }
+      }
+      if (result.primary && opts.line && (result.primary.fromStructural || result.primary.fromEflomal)) {
+        var lineForForm = englishForLine(result.occurrences, opts.line);
+        var shown = lineForm(result.primary.text, lineForForm);
+        if (shown && shown !== result.primary.text) {
+          result.primary.text = shown;
+          result.primary.label = shown;
+          result.primary.words = shown.split(' ').length;
         }
       }
       if (result.primary) {

@@ -4513,9 +4513,9 @@
     'מינים': ["species", "types", "type"],
     'שלמים': ["peace-offerings", "peace offerings", "peace-offering"],
     'שלמי': ["peace offerings", "peace-offerings"],
-    'כבשים': ["sheep"],
+    'כבשים': ["sheep", "lambs", "lamb"],
     'התנופה': ["waved", "wave offering"],
-    'מקריבין': ["offers", "offer"],
+    'מקריבין': ["offers", "offer", "offered"],
     'המחפה': ["covers", "cover"],
     'וחפה': ["covered", "covers"],
     'בעפר': ["with dirt", "dirt", "dust", "earth"],
@@ -4527,6 +4527,12 @@
     'ופדיונם': ["the redemption", "redemption"],
     'טרפות': ["treifot"],
     'הנשאר': ["remaining"],
+    // Batch v1.1.102: daily offerings, things forbidden on the altar, the anointing oil.
+    'תמידין': ["continuous offering", "continuous offerings"],
+    'לרצון': ["to arouse favor", "arouse favor", "favor"],
+    'המור': ["musk"],
+    'והקנמון': ["cinnamon"],
+    'והקדה': ["costus"],
   };
 
   /**

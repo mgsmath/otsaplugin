@@ -4500,6 +4500,12 @@
     'הראשונים': ["the original", "original"],
     'תקנה': ["edict", "an edict"],
     'טעם': ["rationale", "reason"],
+    // Batch v1.1.98: the sin-offering chapter.
+    'ברשות': ["with license"],
+    'שגג': ["inadvertently", "inadvertent"],
+    'בשגגה': ["inadvertently"],
+    'קבועה': ["fixed"],
+    'מעשה': ["a deed", "deed"],
     'מפי': ["from the Oral Tradition"],
   };
 

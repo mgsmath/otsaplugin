@@ -4381,6 +4381,11 @@
     'גזילות': ['theft', 'robbery'],
     'ארבעה': ['four'],
     'תשלומי': ['payments', 'payment'],
+    'לקרות': ['reading', 'to read', 'read', 'recite'],
+    'מצותן': ['obligation', 'duty'],
+    'עלה': ['rise', 'risen', 'goes up'],
+    'הקטר': ['burning', 'to burn', 'burn'],
+    'ואברים': ['parts', 'limbs'],
   };
 
   /** The hand-checked stock renderings of a Tanach structural word. */

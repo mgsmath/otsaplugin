@@ -2825,7 +2825,8 @@
   // close. Tuned on a judged sample, never on the fixed test.
   WA.ASSIGN_ABSTAIN = true;
   WA.ASSIGN_ABSTAIN_FAM = 1;
-  WA.ASSIGN_ABSTAIN_MARGIN = 0.45;
+  WA.ASSIGN_ABSTAIN_MARGIN = 0.60;
+  WA.ASSIGN_ABSTAIN_WIDE = false;   // the broad rule, measured as a coverage loss
   WA.ASSIGN_NULL_T = -2.2;
   WA.ASSIGN_WINDOW = 0;      // his 10% preference raised coverage and cost accuracy
   WA.ASSIGN_ALIGN_FLOOR = -1.7;
@@ -4815,7 +4816,13 @@
           var tooClose = mine.margin != null && mine.margin < WA.ASSIGN_ABSTAIN_MARGIN;
           // Only a grammar word is at risk this way: a content word's answer
           // is evidence, while "the"/"it"/"to" are chosen by position alone.
-          if (tooAmbiguous || tooClose) mine = null;
+          // Narrow on purpose: only a grammar word, only when the line uses
+          // that word more than once, and only when its own margin is poor.
+          // Measured 12:47: the broad rule blanked 23 correct answers out of 24.
+          var isGrammarWord = !!STOPWORDS[String(mine.text).split(/\s+/)[0] || ''];
+          var weak = mine.margin != null && mine.margin < WA.ASSIGN_ABSTAIN_MARGIN;
+          if (isGrammarWord && tooAmbiguous && weak) mine = null;
+          else if (tooClose && WA.ASSIGN_ABSTAIN_WIDE) mine = null;
         }
         if (mine) {
           result.primary = { text: mine.text, label: mine.text, count: 1, words: mine.text.split(' ').length, assigned: true };

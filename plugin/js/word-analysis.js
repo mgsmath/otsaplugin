@@ -2820,6 +2820,12 @@
   //    floor and margin gates. Before this they got no assignment at all.
 
   WA.ASSIGN_MIN_MARGIN = 0.3;
+  // Abstention: the answer is dropped, not guessed, when the line holds the
+  // same English word more than this many times, or the runner-up came this
+  // close. Tuned on a judged sample, never on the fixed test.
+  WA.ASSIGN_ABSTAIN = true;
+  WA.ASSIGN_ABSTAIN_FAM = 1;
+  WA.ASSIGN_ABSTAIN_MARGIN = 0.45;
   WA.ASSIGN_NULL_T = -2.2;
   WA.ASSIGN_WINDOW = 0;      // his 10% preference raised coverage and cost accuracy
   WA.ASSIGN_ALIGN_FLOOR = -1.7;
@@ -4795,6 +4801,22 @@
         var mine = assigned[wordInfo.word];
         if (mine && functionWordMismatch(wordInfo.word, mine)) mine = null;
         if (mine && definiteParticipleVerbMismatch(wordInfo.word, mine)) mine = null;
+        // Abstain rather than guess. The assignment's answer is only as good as
+        // its margin and its uniqueness in the line: when the same English word
+        // sits in the line several times, or the runner-up scored nearly as
+        // well, the answer is a coin toss dressed as a rendering, and a blank
+        // is better than a wrong word in front of the reader.
+        if (mine && WA.ASSIGN_ABSTAIN) {
+          var lineEn = englishTokens(pass.line[0].literal || pass.line[0].english || '');
+          var famWant = famOf(String(mine.text).split(/\s+/)[0] || '');
+          var famCount = 0;
+          for (var fe = 0; fe < lineEn.length; fe++) if (famOf(lineEn[fe]) === famWant) famCount++;
+          var tooAmbiguous = famCount > WA.ASSIGN_ABSTAIN_FAM;
+          var tooClose = mine.margin != null && mine.margin < WA.ASSIGN_ABSTAIN_MARGIN;
+          // Only a grammar word is at risk this way: a content word's answer
+          // is evidence, while "the"/"it"/"to" are chosen by position alone.
+          if (tooAmbiguous || tooClose) mine = null;
+        }
         if (mine) {
           result.primary = { text: mine.text, label: mine.text, count: 1, words: mine.text.split(' ').length, assigned: true };
           result.listing = [result.primary];

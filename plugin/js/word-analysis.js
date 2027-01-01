@@ -5061,7 +5061,10 @@
       if (!result.primary && WA.USE_LEXICON && pass.line.length) {
         var entries = lexiconEntries(wordInfo.word);
         if (entries) {
-          var lineEnglish3 = pass.line[0].literal || pass.line[0].english || '';
+          // The reader's own segment, not the whole passage: a word printed
+          // somewhere else in the chapter is not a word this line has.
+          var lineEnglish3 = englishForLine(result.occurrences, opts.line) ||
+            pass.line[0].literal || pass.line[0].english || '';
           var lineWords3 = ' ' + englishTokens(lineEnglish3).join(' ') + ' ';
           for (var le = 0; le < entries.length; le++) {
             if (precisionOn() && WA.LEXICON_GATE && lineWords3.indexOf(' ' + entries[le].form + ' ') < 0) continue;
@@ -5081,7 +5084,8 @@
       if (!result.primary && dictionaryOn() && pass.line.length) {
         var senses = dictionarySenses(wordInfo.word);
         if (senses) {
-          var lineEnglish4 = pass.line[0].literal || pass.line[0].english || '';
+          var lineEnglish4 = englishForLine(result.occurrences, opts.line) ||
+            pass.line[0].literal || pass.line[0].english || '';
           var lineWords4 = ' ' + englishTokens(lineEnglish4).join(' ') + ' ';
           for (var ds = 0; ds < senses.length; ds++) {
             var parts = String(senses[ds]).toLowerCase().split(/[,;\/]/);
@@ -5105,7 +5109,8 @@
       // line in front of the reader actually uses.
       if (!result.primary && morphOn() && pass.line.length && !glossFor(wordInfo.word) &&
           tanachBook(chunk)) {
-        var lemmaText = pass.line[0].literal || pass.line[0].english || '';
+        var lemmaText = englishForLine(result.occurrences, opts.line) ||
+          pass.line[0].literal || pass.line[0].english || '';
         var lemmaSenses = lemmaGlosses(wordInfo.word);
         if (lemmaSenses) {
           for (var lg = 0; lg < lemmaSenses.length; lg++) {

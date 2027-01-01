@@ -4929,24 +4929,6 @@
           }
         }
       }
-      // A particle answers with its own gloss or one of the grammar words it
-      // really stands for, and only when this line uses that word. Without
-      // this the single gloss misses the line that says "upon" for על, and the
-      // particle stays blank on a word every reader can see in front of them.
-      if (!result.primary && pass.line.length) {
-        var particleCands = particleCandidates(wordInfo.word);
-        if (particleCands.length) {
-          var lineParticle = pass.line[0].literal || pass.line[0].english || '';
-          for (var pc = 0; pc < particleCands.length; pc++) {
-            if (!lineCarries(lineParticle, particleCands[pc])) continue;
-            if (functionWordMismatch(wordInfo.word, { text: particleCands[pc] })) continue;
-            result.primary = { text: particleCands[pc], label: particleCands[pc], count: 0, words: particleCands[pc].split(' ').length, fromParticle: true };
-            result.listing = [result.primary];
-            result.analysed = pass.line.slice(0, 1);
-            break;
-          }
-        }
-      }
       // The Tanach's structural words come from the hand-checked table above,
       // and only with a rendering this line actually uses - the same rule the
       // Aramaic table and the lexicon obey. The statistics never reach them.
@@ -5045,6 +5027,27 @@
           for (var bv = 0; bv < bavliList.length; bv++) {
             if (!lineCarries(lineBavli, bavliList[bv])) continue;
             result.primary = { text: bavliList[bv], label: bavliList[bv], count: 0, words: bavliList[bv].split(' ').length, fromStructural: true, fromBavli: true };
+            result.listing = [result.primary];
+            result.analysed = pass.line.slice(0, 1);
+            break;
+          }
+        }
+      }
+      // A particle answers with its own gloss or one of the grammar words it
+      // really stands for, and only when this line uses that word. Without
+      // this the single gloss misses the line that says "upon" for על, and the
+      // particle stays blank on a word every reader can see in front of them.
+      // It speaks after the hand-checked tables, not before them: a rendering
+      // a table gives for this line is hand-checked, and a generic guess must
+      // never outrank it.
+      if (!result.primary && pass.line.length) {
+        var particleCands = particleCandidates(wordInfo.word);
+        if (particleCands.length) {
+          var lineParticle = pass.line[0].literal || pass.line[0].english || '';
+          for (var pc = 0; pc < particleCands.length; pc++) {
+            if (!lineCarries(lineParticle, particleCands[pc])) continue;
+            if (functionWordMismatch(wordInfo.word, { text: particleCands[pc] })) continue;
+            result.primary = { text: particleCands[pc], label: particleCands[pc], count: 0, words: particleCands[pc].split(' ').length, fromParticle: true };
             result.listing = [result.primary];
             result.analysed = pass.line.slice(0, 1);
             break;
